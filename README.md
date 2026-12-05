@@ -1,8 +1,29 @@
 # statusbar-crypto
 
-Cryptography toolkit — AES (block, CBC, GCM, GCM-SIV, SIV, CMAC), SHA-2, POLYVAL, HKDF/KDF2, Curve25519 (X25519/Ed25519) and NIST P-256 (ECDH/ECDSA), ECIES, HPKE, and PKCS#8. Hardware-accelerated where the CPU supports it (ARMv8 Crypto Extensions; AES-NI/PCLMUL/SHA-NI on x86-64), with portable software fallbacks for everything.
+A C++23 cryptography library written from scratch on statusbar-core. It was
+built to sign and encrypt AVTP traffic in statusbar-avb, and works as a
+general library.
 
-Status: pre-release.
+- **Symmetric:** AES-128/256 block and CMAC; AES-256-CBC-IV0; AES-GCM,
+  AES-GCM-SIV and AES-SIV (128 and 256); SHA-256, SHA-512 and
+  HMAC-SHA-256; POLYVAL; HKDF and KDF2.
+- **Public key:** X25519, Ed25519, and P-256 ECDH and ECDSA; ECIES
+  (IEEE 1363a, the IEEE 1722 ECC1 profile over P-256, plus an X25519
+  profile); HPKE (RFC 9180, DHKEM P-256 or X25519, AES-GCM); PKCS#8 and
+  SPKI DER for Ed25519 and P-256 keys.
+- **Hardware paths:** AES, SHA-256 and POLYVAL (which GHASH also runs on)
+  use the ARMv8 crypto extensions or AES-NI, PCLMULQDQ and SHA-NI when the
+  CPU has them, picked at run time. Without them the software AES is
+  constant-time bitsliced code with no tables.
+- **Classical only:** every public-key algorithm here is classical; none
+  is post-quantum (no ML-KEM, ML-DSA or SLH-DSA).
+- **Unaudited and pre-release.**
+
+Build and test: `./local-build.sh` (needs a statusbar-core build in
+`../core`; the script configures, builds and runs ctest).
+
+Read next: [docs/README.md](docs/README.md), a page per module, plus the
+hardware acceleration and fuzzing guides.
 
 > Portions of this repository were developed with assistance from Claude,
 > an AI model by Anthropic. All reference material used in this process
@@ -22,254 +43,152 @@ Status: pre-release.
 
 ## Overview
 
-`statusbar-crypto` is a from-scratch C++23 cryptography toolkit covering the
-primitives a modern secure-transport stack needs: the AES family (block, CBC,
-GCM, GCM-SIV, SIV, CMAC), SHA-2 and POLYVAL hashing, HKDF/KDF2 key derivation, and
-public-key cryptography over Curve25519 (X25519, Ed25519) and NIST P-256
-(ECDH, ECDSA), plus ECIES, HPKE (RFC 9180) and PKCS#8 key encoding. It builds as a single
-module on top of `statusbar-core`.
+Everything builds into one static library, `statusbar::crypto`, on top of
+`statusbar-core`. Implementations are checked against RFC, FIPS, NIST CAVP,
+Wycheproof and CFRG test vectors, cross-checked against a Python reference
+(`cryptography` + `pycryptodome`), and every byte parser is fuzzed with
+libFuzzer.
 
-Performance and portability are first-class: hot paths use hardware
-acceleration where the CPU offers it (ARMv8 Crypto Extensions; AES-NI /
-PCLMUL / SHA-NI on x86-64) and fall back to constant-time portable software
-everywhere else. Implementations are checked against RFC, FIPS, and NIST CAVP
-test vectors, cross-validated against a Python reference (`cryptography` +
-`pycryptodome`), and every byte parser carries a libFuzzer harness.
-
-It was written largely to authenticate AVTP control traffic in
-`statusbar-avb`, but works as a general-purpose toolkit. Note the pre-release
-and unaudited caveat above — for production use where strong guarantees
-matter, prefer a vetted library.
-
-This package can be built standalone (see below).
+The elliptic-curve code has a 64-bit path (needs `__int128`) and a 32-bit
+reduced-radix path. On targets without `__int128` only the 32-bit field code
+builds, and the high-level curve wrappers, ECIES, HPKE, PKCS#8 and the
+benchmark are left out. See [docs/UTIL_MODULE.md](docs/UTIL_MODULE.md).
 
 ## Quick start
 
 ```bash
-# Local build + unit tests (Clang+libc++ toolchain is mandatory; applied automatically)
-./local-build.sh && ctest --test-dir build
+# Local build + unit tests (Clang + libc++ toolchain, applied automatically)
+./local-build.sh
 
 # Reproducible Debian .deb in ../deb-output/ (statusbar-core .debs must already be there)
 ./container-build.sh
 
-# Sanitizers (mutually exclusive — use separate build dirs)
-./local-build.sh -DENABLE_ASAN=ON     # AddressSanitizer
-./local-build.sh -DENABLE_UBSAN=ON    # UndefinedBehaviorSanitizer
-./local-build.sh -DENABLE_TSAN=ON     # ThreadSanitizer
+# A sanitizer build (one sanitizer per build directory)
+./local-build.sh -DENABLE_ASAN=ON
 
-# Fuzzing (libFuzzer harnesses)
-./local-build.sh -DENABLE_FUZZING=ON
-cmake --build build --target fuzz-smoke   # quick CI pass
-cmake --build build --target fuzz-all     # per-harness libFuzzer campaign
+# Fuzzers (on by default on Linux with Clang)
+cmake --build build --target fuzz-smoke   # quick pass
+cmake --build build --target fuzz-all     # 30 s per fuzzer
 ```
-
-Depends on `statusbar-core`. See the sections below for details.
 
 ## Modules
 
-- `crypto` — single library exposing AES-128/256 (block, CBC, GCM, GCM-SIV, SIV, CMAC),
-  SHA-256/512, POLYVAL, HKDF, KDF2, Curve25519 (X25519, Ed25519), NIST P-256
-  (ECDH, ECDSA), ECIES (X25519- and P-256-based), HPKE (RFC 9180, P-256 and X25519 KEMs), and PKCS#8
-  key encoding.
+One library, `statusbar::crypto`, with a directory per module under
+`statusbar/crypto/`: `aes`, `aes_cbc`, `aes_gcm`, `aes_gcm_siv`, `aes_siv`,
+`sha`, `polyval`, `hkdf`, `kdf2`, `25519`, `p256`, `ecies`, `hpke`, `pkcs8`
+and `util`. [docs/README.md](docs/README.md) has a page for each.
 
 ## Building
 
-This package depends on other statusbar packages. Export every
-package into one directory so the trees sit side by side, then
-build the dependencies first — each builds on its own (see its
-README) — in this order:
+This package depends on statusbar-core. Export the packages into one
+directory so the trees sit side by side, and build core first:
 
     statusbar-core -> statusbar-crypto
 
-This package then finds each dependency through its **local
-build tree** — nothing is installed, so your system stays clean.
+This package then finds core through its **local build tree**; nothing is
+installed, so your system stays clean.
 
-**Quick path:** run `./local-build.sh`. It looks for each dependency's
-build dir in a sibling checkout (`../<dep>/build/`), threads the `-Dstatusbar-<dep>_DIR`
-flags into cmake automatically, and falls back to `$STATUSBAR_<DEP>_DIR`
-when the layout differs. Extra args are forwarded to cmake configure
-(`./local-build.sh -DENABLE_ASAN=ON`). The script echoes its final cmake
-invocation via `set -x` so users configuring an IDE can copy the exact
-flags.
+**Quick path:** run `./local-build.sh`. It looks for core's build directory
+in a sibling checkout (`../statusbar-core/build/` or `../core/build/`),
+falls back to `$STATUSBAR_CORE_DIR`, and passes `-Dstatusbar-core_DIR` to
+cmake. It takes the toolchain file from `../core/cmake/` (or from an
+installed core-dev package). Extra arguments go to cmake configure
+(`./local-build.sh -DENABLE_ASAN=ON`). The script echoes its cmake command
+with `set -x`, so you can copy the flags into an IDE.
 
-**Manual / IDE configuration.** The explicit cmake invocation is:
+**Manual / IDE configuration:**
 
 ```
-cmake -S . -B build -G Ninja --toolchain cmake/toolchain-clang.cmake \
+cmake -S . -B build -G Ninja --toolchain ../core/cmake/toolchain-clang.cmake \
   -Dstatusbar-core_DIR=../core/build
 cmake --build build
 ctest --test-dir build
 ```
 
-Each `-Dstatusbar-<dep>_DIR=<path>` points `find_package` at a
-dependency's build directory; the package exports its build tree,
-so it need not be installed. The `../<dep>/build` paths
-assume the packages were exported as siblings — use absolute paths
-otherwise. In an IDE's CMake settings, add one cache entry per
-dependency (`statusbar-core_DIR`, `statusbar-crypto_DIR`, …) pointing
-at each dep's build directory; this is exactly what the script
-generates.
+Use absolute paths if the packages are not siblings. In an IDE, add a
+`statusbar-core_DIR` cache entry pointing at core's build directory.
+
+### Build options of this package
+
+| Option | Default | Effect |
+|---|---|---|
+| `STATUSBAR_CRYPTO_ARCH_FLAGS` | `-mcpu=native+aes+sha2+sha3` (arm64 native), `-march=armv8-a+crypto` (arm64 cross), `-maes;-mpclmul;-msha;-msse4.1` (x86-64) | Compiler flags that compile in the hardware paths. Set it to an empty string to build software only. |
+| `STATUSBAR_CRYPTO_REQUIRE_HW` | `OFF` | Abort instead of falling back to software when the CPU lacks the crypto instructions. |
+
+Both are described in [docs/HARDWARE_ACCELERATION.md](docs/HARDWARE_ACCELERATION.md).
+
+### Shared build machinery
+
+The toolchain, sanitizer (`ENABLE_ASAN`, `ENABLE_UBSAN`, `ENABLE_TSAN`),
+coverage (`ENABLE_COVERAGE`), fuzzing (`ENABLE_FUZZING`) and clang-tidy
+options and targets come from statusbar-core's cmake files and work the same
+in every statusbar package. They are documented once, in core's
+[docs/BUILD_SYSTEM.md](../core/docs/BUILD_SYSTEM.md) (path as in an umbrella
+checkout).
 
 ## Benchmarks
 
-Micro-benchmark executables ship with crypto:
-
-| Binary | Source | CMake target |
-|---|---|---|
-| `statusbar-crypto-bench` | `statusbar/crypto/crypto_bench_tool.cpp` | `run-crypto-bench` |
-
-Run via CMake (rebuilds if stale, then executes):
+`statusbar-crypto-bench` (`statusbar/crypto/crypto_bench_tool.cpp`) is
+built where `__int128` exists. Run it through CMake, which rebuilds it
+first:
 
 ```
 cmake --build build --target run-crypto-bench
 ```
 
-Or directly after a build:
+or directly with `./build/statusbar/crypto/statusbar-crypto-bench`.
 
-```
-./build/statusbar/crypto/statusbar-crypto-bench
-```
+It prints mean, median, standard deviation, min, max, p95 and p99 for:
 
-The bench prints mean / median / std-dev / min / max / p95 / p99 for every
-named case across AES (block, CBC, GCM-SIV, SIV, CMAC), SHA-2, POLYVAL,
-HKDF/KDF2, X25519, Ed25519, P-256 (ECDH, ECDSA), ECIES, and PKCS#8.
+- AES-128 block encrypt (software and hardware paths), block decrypt, the
+  four-block pipeline and key expansion;
+- AES-128-CMAC over 16 to 4096 bytes;
+- SHA-256 (software and hardware paths) over 32 to 16384 bytes;
+- HMAC-SHA-256 over the same sizes;
+- elliptic-curve field math: Curve25519 and P-256 field multiply, square
+  and invert, and P-256 scalar multiply, each on the 64-bit and the
+  32-bit implementation.
 
-## Coverage
-
-Line/region coverage is wired through LLVM source-based profiling
-(`-fprofile-instr-generate -fcoverage-mapping`). Enable via
-`-DENABLE_COVERAGE=ON`, ideally in a separate build directory:
-
-```
-cmake -S . -B build-cov -G Ninja --toolchain cmake/toolchain-clang.cmake \
-  -DENABLE_COVERAGE=ON
-```
-
-Three CMake custom targets become available after configure (they
-require `llvm-profdata` and `llvm-cov` on `PATH`):
-
-| Target | What it does |
-|---|---|
-| `coverage-collect` | Builds and runs `statusbar_test`, merges `.profraw` into `combined.profdata` |
-| `coverage-report` | Prints a text line-coverage report |
-| `coverage-html`   | Generates an HTML report under `build-cov/coverage/html/` |
-
-Each target depends on the previous, so a single invocation runs the
-whole pipeline:
-
-```
-cmake --build build-cov --target coverage-html
-xdg-open build-cov/coverage/html/index.html   # or `open` on macOS
-```
-
-`*_test.cpp` / `test.hpp` files are excluded by default. Override with
-`-DSTATUSBAR_COVERAGE_IGNORE='<regex>'` if you want a different filter.
+It does not time the modes (CBC, GCM, GCM-SIV, SIV), the KDFs, or whole
+public-key operations.
 
 ## Fuzz testing
 
-Every byte parser that consumes untrusted input has a libFuzzer harness
-(`*_fuzzer.cpp`). When the compiler is Clang (the toolchain default),
-`-DENABLE_FUZZING=ON` is automatic; the harnesses build with
-`-fsanitize=fuzzer,address,undefined`.
+Every primitive that reads untrusted bytes has a libFuzzer fuzzer.
+[docs/FUZZING.md](docs/FUZZING.md) lists them and says how to run one.
 
-Two aggregate targets sweep every `*_fuzzer` executable in the build tree:
+## Python helpers
 
-| Target | What it does |
-|---|---|
-| `fuzz-smoke` | Runs each fuzzer once with a 256-byte random seed. Quick check; CI-friendly. |
-| `fuzz-all`   | Extended run (Linux: 30 s of libFuzzer mutation per fuzzer with a persistent corpus; macOS: 1000 random inputs per fuzzer via the standalone driver). |
+`python/crypto/` holds a Python mirror of the C++ API
+(`statusbar_crypto.py`), its self-tests, a cross-check that drives the C++
+`statusbar-avtp-crypto-tool` (from statusbar-avb) against Python reference
+output from `cryptography` + `pycryptodome`, and the scripts that generate
+the known-answer test headers (`gen_aes_gcm_kats.py`, `gen_ecies_kats.py`,
+`gen_hpke_kats.py`, `gen_kdf2_kats.py`).
 
-```
-cmake --build build                          # builds the fuzzers
-cmake --build build --target fuzz-smoke      # smoke pass
-cmake --build build --target fuzz-all        # extended pass
-```
-
-Or run a single fuzzer directly with any libFuzzer arguments:
+The scripts use [`uv`](https://docs.astral.sh/uv/) for inline dependencies
+(PEP 723):
 
 ```
-./build/.../some_fuzzer -max_total_time=60 -max_len=4096
-```
-
-Persistent corpora live under `build/fuzz/corpus/<fuzzer_name>/`.
-
-To disable: `-DENABLE_FUZZING=OFF`.
-
-## Python validation
-
-`python/crypto/` contains a Python mirror of the C++ crypto API plus a
-cross-validation harness that drives the C++ CLI tools against Python
-reference outputs from `cryptography` + `pycryptodome`. Useful for sanity
-checks against external reference implementations.
-
-Both scripts use [`uv`](https://docs.astral.sh/uv/) for inline-deps Python
-execution (PEP 723):
-
-```
-# Pure-Python self-tests of the Python mirror
+# Self-tests of the Python mirror
 uv run python/crypto/statusbar_crypto_test.py
 
-# Cross-check Python reference vectors against the C++ avtp_crypto_tool
-# (requires the avb package to be built — that's where the CLI lives)
+# Cross-check against the C++ tool (needs a statusbar-avb build)
 uv run python/crypto/avtp_crypto_cross_check.py --build-dir ../avb/build
 ```
 
-A CMake target wraps the cross-check when the C++ build has produced
-`statusbar-avtp-crypto-tool` (available in cross-package builds that
-include `statusbar-avb`, or when `avb` is built side-by-side):
+`cmake --build build --target python-crypto-tests` runs the self-tests.
+When `uv` is on `PATH`, ctest also runs the cross-check as
+`statusbar_crypto/python_cross_check`; it reports "skipped" when the avb
+tool is not in the build.
 
-```
-cmake --build build --target python-crypto-tests
-```
-
-## Sanitizers
-
-`cmake/sanitizers.cmake` exposes three mutually exclusive sanitizer options.
-Use a **separate build directory per sanitizer** — the instrumentation
-flags change ABI / runtime expectations:
-
-```
-cmake -S . -B build-asan -G Ninja --toolchain cmake/toolchain-clang.cmake \
-  -DENABLE_ASAN=ON
-cmake --build build-asan
-ctest --test-dir build-asan
-```
-
-| Option | Adds | Use for |
-|---|---|---|
-| `-DENABLE_ASAN=ON`  | `-fsanitize=address`                       | Out-of-bounds, use-after-free, leaks |
-| `-DENABLE_UBSAN=ON` | `-fsanitize=undefined -fno-sanitize-recover` | Integer overflow, alignment, UB |
-| `-DENABLE_TSAN=ON`  | `-fsanitize=thread`                        | Data races (useful for SPSC + triple-buffer code) |
-
-Enabling more than one of the three at configure time is a hard error.
-
-## Static analysis (clang-tidy)
-
-Two modes are available:
-
-**In-compile** — `clang-tidy` runs as part of every translation unit:
-
-```
-cmake -S . -B build-tidy -G Ninja --toolchain cmake/toolchain-clang.cmake \
-  -DENABLE_CLANG_TIDY=ON
-cmake --build build-tidy
-```
-
-Slow (every TU lints), but findings show up alongside the compile output.
-
-**Separate aggregate run** — runs `clang-tidy` in parallel against the
-existing build's `compile_commands.json`:
-
-```
-cmake --build build                         # normal build first
-cmake --build build --target clang-tidy     # runs against build/compile_commands.json
-```
-
-The `clang-tidy` target uses `cmake/run-clang-tidy-all.sh` to fan out
-across cores (8 jobs by default), skips `*_test.cpp` / `*_tool.cpp` /
-`*_example.cpp` / `*_fuzzer.cpp`, and writes combined findings to
-`build/clang-tidy-findings.txt`. The `.clang-tidy` config at the
-submodule root drives check selection.
+On install, the Python modules go to
+`${STATUSBAR_PYTHON_DIST_PACKAGES}/statusbar_crypto` and
+`avtp_crypto_cross_check.py` goes to `bin/`.
+`STATUSBAR_PYTHON_DIST_PACKAGES` comes from core and defaults to
+`/usr/lib/python3/dist-packages`, the directory Debian's python3 reads. A
+relative value is taken under the install prefix, which is what TGZ and ZIP
+archive builds need.
 
 ## Installing
 
@@ -279,23 +198,25 @@ cmake --install build --prefix <prefix>
 
 ## Packaging
 
-A standalone build configures CPack — TGZ and ZIP archives on every
-platform, plus DEB and (when `rpmbuild` is present) RPM on Linux.
-Run `cpack` from the build directory:
+A standalone build configures CPack (core's
+`statusbar_package_cpack_defaults`): TGZ and ZIP archives everywhere, plus
+DEB and, when `rpmbuild` is present, RPM on Linux. Run `cpack` in the build
+directory. It produces:
 
-```
-cd build && cpack
-```
-
-This produces `statusbar-crypto` (runtime: tools) and `statusbar-crypto-dev` / `-devel` (headers, static libraries, CMake config).
+- `statusbar-crypto`: the Python helper modules and the cross-check
+  script. The DEB depends on `python3`, `python3-cryptography (>= 43.0)` and
+  `python3-pycryptodome (>= 3.20)`.
+- `statusbar-crypto-dev` / `-devel`: headers, the static library and the
+  CMake package config. It depends on `statusbar-core-dev`.
 
 ### Reproducible Debian packages
 
 `./container-build.sh` builds this package's `.deb`s inside a Debian
-container — no local toolchain needed. Output lands in `../deb-output/`
-(override with `DEB_OUTPUT`); the base image is configurable with
-`DEBIAN_VERSION=...`.
+container, with no local toolchain needed. Output lands in `../deb-output/`
+(override with `DEB_OUTPUT`); `DEBIAN_VERSION` and `TARGET_PLATFORM` pick
+the base image and architecture. On a trixie base the image takes the Linux
+UAPI headers (`linux-libc-dev`) from trixie-backports, the same as the other
+statusbar packages.
 
-The `statusbar-core` `.deb`s must already be present in
-`../deb-output/` — build them by running `./container-build.sh` in a
-sibling clone of the `statusbar-core` repo first.
+The statusbar-core `.deb`s must already be in `../deb-output/`: run
+`./container-build.sh` in a sibling statusbar-core checkout first.
