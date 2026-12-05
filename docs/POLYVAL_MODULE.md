@@ -3,16 +3,21 @@
 # polyval
 
 POLYVAL universal hash over GF(2^128), per RFC 8452 §3. The
-authentication primitive consumed by AES-GCM-SIV; not a general-purpose
-MAC. Ships a portable software path plus carry-less-multiply
+authentication primitive behind AES-GCM-SIV, and the engine AES-GCM's
+GHASH runs on; not a general-purpose MAC. Ships a portable software path plus carry-less-multiply
 acceleration on ARMv8 (PMULL/PMULL2) and x86-64 (PCLMULQDQ).
 
 ## Overview
 
-POLYVAL is a polynomial hash whose only consumer in this codebase is
-[`aes-gcm-siv`](AES_GCM_SIV_MODULE.md). It is exposed as a standalone
-module because the math, the test vectors, and the hardware-acceleration
-story are independent of the AEAD that wraps it.
+POLYVAL is a polynomial hash with two consumers in this codebase.
+[`aes-gcm-siv`](AES_GCM_SIV_MODULE.md) uses it directly.
+[`aes-gcm`](AES_GCM_MODULE.md) computes GHASH through it
+(`aes_gcm/ghash_internal.cpp`): it byte-reverses each block, multiplies
+the hash key by x, and calls `polyval_update_hw`, as RFC 8452 Appendix A
+describes. That way GCM gets the same PMULL / PCLMULQDQ acceleration
+without a second carry-less-multiply backend. It is a standalone module
+because the math, the test vectors, and the hardware acceleration are
+independent of either AEAD.
 
 POLYVAL is **not** GHASH. The two functions operate over the same field
 GF(2^128) with the same irreducible polynomial
@@ -67,16 +72,17 @@ the implementations themselves assert the precondition.
 ## Notes & caveats
 
 - **Pre-release, unaudited.** This module shares the package-level caveat. POLYVAL is a particularly easy target for subtle bit-ordering bugs — trust the RFC 8452 vectors, not your intuition.
-- **Test vectors.** `polyval_sw_test.cpp` and `polyval_hw_test.cpp` cover the RFC 8452 Appendix A example plus the dot-product reference values; the HW tests also cross-check against the SW path on the same inputs.
+- **Test vectors.** `polyval_hw_test.cpp` checks the hardware path against the software path on the same inputs. The RFC 8452 Appendix A POLYVAL example and the dot-product reference values are tested in `aes_gcm_siv/aes_gcm_siv_test.cpp`; `aes_gcm/ghash_internal_test.cpp` checks the GHASH-through-POLYVAL mapping.
 - **Constant-time posture.** The hardware paths (PMULL, PCLMULQDQ) are constant-time by design on every CPU known to ship them. The software shift-and-XOR fallback has no secret-dependent branches and no secret-indexed table lookups, but as the `polyval_hw.hpp` header warns, the compiler is not strictly required to keep it data-independent. For deployments where this matters, prefer hosts with hardware CLMUL and verify dispatch at runtime.
 - **Bit ordering.** `PolyvalKey::data` is little-endian. AES-GCM-SIV stores the derived hash key in the same convention; do not byte-reverse before passing it in.
 - **Block alignment.** `polyval_*` and `polyval_update_*` require `input.size() % 16 == 0`. Partial blocks must be zero-padded by the caller; the implementations assert.
-- **Runtime HW detection.** The x86-64 backend performs a cached runtime CPUID probe (PCLMULQDQ) and falls back to software when the instruction is absent. The ARM64 backend is compile-time gated with no runtime probe. Translation units for the wrong architecture compile to no-ops, leaving the software path live.
+- **Runtime HW detection.** Both backends call `internal::cpu_polyval_hw_active()` (`util/crypto_cpu.hpp`) and fall back to software when it is false. It is true only when the hardware path was compiled in and the CPU has the instruction: CPUID leaf 1, ECX bit 1 (PCLMULQDQ) on x86-64; the PMULL HWCAP bit on Linux arm64 or `sysctlbyname` on macOS arm64. The probe runs once and is cached. Translation units for the wrong architecture compile to no-ops, leaving the software path live.
 - **Thread safety.** All free functions are reentrant. The `PolyvalKey` and accumulator are caller-owned and stack-allocatable — there is no global state.
 
 ## Further reading
 
-- [`aes-gcm-siv`](AES_GCM_SIV_MODULE.md) — the AEAD that consumes this module. The per-message hash key derivation lives there.
+- [`aes-gcm-siv`](AES_GCM_SIV_MODULE.md) — the AEAD that uses POLYVAL directly. The per-message hash key derivation lives there.
+- [`aes-gcm`](AES_GCM_MODULE.md) — computes GHASH through this module.
 - [`aes`](AES_MODULE.md) — the block cipher that AES-GCM-SIV pairs POLYVAL with.
 - [Hardware acceleration overview](HARDWARE_ACCELERATION.md) — cross-module rundown of CPU-extension usage.
 - [RFC 8452 — AES-GCM-SIV: Nonce Misuse-Resistant Authenticated Encryption](https://www.rfc-editor.org/rfc/rfc8452). §3 is POLYVAL; Appendix A is the test-vector source.

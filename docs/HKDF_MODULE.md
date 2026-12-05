@@ -34,14 +34,16 @@ it leaves scope. The internal HMAC scratch buffer in `hkdf_sha256_expand`
 is also a `SecureArray`, so neither `T(i−1)` nor the assembled HMAC
 input survives past the iteration that produced it.
 
-The module's primary consumer inside `statusbar-crypto` is
-[`ecies`](ECIES_MODULE.md): newer ECIES profiles use HKDF to expand the
-ECDH shared secret into encryption and MAC keys. AVB key transport also
-uses HKDF — `build_ed25519_transport_key_info` and
-`build_p256_transport_key_info` (declared elsewhere in the package)
-produce fixed-width `info` strings to feed into `hkdf_sha256_expand`,
-which is why the module hard-caps `info` at 256 bytes and exposes that
-as `hkdf_sha256_max_info_size`.
+Inside `statusbar-crypto`, [`ecies`](ECIES_MODULE.md) (the X25519
+profile) and [`hpke`](HPKE_MODULE.md) use HKDF to expand the ECDH shared
+secret into keys. AVB key transport uses it too:
+`build_ed25519_transport_key_info` and `build_p256_transport_key_info`
+build fixed-width `info` strings for `hkdf_sha256_expand`. Those helpers
+are not in this package. The C++ versions live in statusbar-avb
+(`statusbar/avtp_crypto/avtp_crypto.hpp`), and the Python mirror
+`python/crypto/statusbar_crypto.py` here has its own copies. The `info`
+cap of 256 bytes (`hkdf_sha256_max_info_size`) keeps the scratch buffer
+fixed-size; HPKE's labeled expand checks against it too.
 
 ## Key types
 
@@ -75,6 +77,6 @@ as `hkdf_sha256_max_info_size`.
 
 - [`sha`](SHA_MODULE.md) — HMAC-SHA-256 is the only primitive HKDF calls.
 - [`kdf2`](KDF2_MODULE.md) — the older single-step KDF used by some ECIES profiles.
-- [`ecies`](ECIES_MODULE.md) — the primary in-tree consumer; modern profiles use HKDF here.
+- [`ecies`](ECIES_MODULE.md), [`hpke`](HPKE_MODULE.md) — the in-tree users.
 - [RFC 5869 — HMAC-based Extract-and-Expand Key Derivation Function (HKDF)](https://www.rfc-editor.org/rfc/rfc5869). Appendix A holds the test vectors.
 - [NIST SP 800-56C Rev. 2 — Recommendation for Key-Derivation Methods in Key-Establishment Schemes](https://csrc.nist.gov/publications/detail/sp/800-56c/rev-2/final) — the formal NIST endorsement of the HKDF construction.

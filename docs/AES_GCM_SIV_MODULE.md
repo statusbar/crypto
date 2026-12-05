@@ -3,7 +3,7 @@
 # aes_gcm_siv
 
 AES-GCM-SIV nonce-misuse-resistant authenticated encryption with associated
-data, per RFC 8452. Single-pass AEAD built from AES counter mode and POLYVAL
+data, per RFC 8452. Two-pass AEAD built from AES counter mode and POLYVAL
 (a GF(2¹²⁸) universal hash). AES-128 and AES-256 flavours; 12-byte nonce,
 16-byte tag.
 
@@ -83,10 +83,10 @@ using PCLMULQDQ on x86-64 and `vmull_p64` on aarch64.
 ## Notes & caveats
 
 - **Nonce uniqueness still matters.** Misuse resistance is *graceful degradation*, not a licence to reuse nonces. Reusing `(key, nonce)` with the same `(plaintext, AAD)` produces identical ciphertext+tag and lets an attacker detect repetition; reusing with different inputs is safe for authenticity but weakens confidentiality below the design's full strength. Both headers carry an explicit `WARNING` to that effect. The AVTP usage pattern derives the 12-byte nonce from a monotonic sequence number.
-- **Per-key message volume.** RFC 8452's security proof degrades after roughly 2³² messages under a single key with random nonces (extendable to 2⁴⁸ with deterministic nonces). For long-lived session keys, see the comparison with AES-SIV in [`AES128_VS_AES256_REPORT.md`](AES128_VS_AES256_REPORT.md).
-- **Per-message size.** Bounded per RFC 8452 §6 at 2³⁶ bytes of plaintext and 2³⁶ bytes of AAD, each independently. The implementation enforces these at the entry point (plus a 32-bit CTR-counter bound on the plaintext/ciphertext length); oversize inputs return an all-zero tag from `encrypt` and `false` from `decrypt`.
-- **128 vs 256 key.** No difference in nonce/tag size or data-volume limits; both are gated by the 128-bit AES block size and the POLYVAL field. The 256-bit key adds quantum margin (see [`AES128_VS_AES256_REPORT.md`](AES128_VS_AES256_REPORT.md)).
-- **Constant-time posture.** Tag comparison uses constant-time equality. Hardware AES + PCLMUL paths are inherently constant-time; software fallbacks (S-box, soft POLYVAL) are not — verify your platform exposes AES-NI / ARMv8 AES if you care about side channels. See [`HARDWARE_ACCELERATION.md`](HARDWARE_ACCELERATION.md).
+- **Per-key message volume.** RFC 8452 §9 gives bounds that keep an attacker's advantage at or below 2⁻³². With random nonces (and short AAD): 2³² messages of up to 8 GiB each, 2⁴⁸ messages of up to 32 MiB, or 2⁶⁴ messages of up to 128 KiB. If each nonce may repeat up to 256 times: 2²⁹ messages of up to 1 GiB, 2³⁵ of up to 128 MiB, 2⁴⁹ of up to 1 MiB, or 2⁶¹ of up to 16 KiB. The RFC recommends random nonces. The code does not count messages; rekeying is the caller's job.
+- **Per-message size.** RFC 8452 §6 allows 2³⁶ bytes of plaintext and 2³⁶ bytes of AAD. The code rejects AAD above 2³⁶ bytes and plaintext or ciphertext above (2³² − 1) × 16 bytes, the most the 32-bit CTR counter covers without wrapping (16 bytes short of 2³⁶). Oversize inputs return an all-zero tag from `encrypt` and `false` from `decrypt`.
+- **128 vs 256 key.** No difference in nonce/tag size or in the RFC's data-volume tables. The 256-bit key adds key-strength margin, including against Grover-style key search.
+- **Constant-time posture.** Tag comparison uses constant-time equality. The hardware AES and carry-less-multiply paths are constant-time. The software AES is the constant-time bitsliced core. Software POLYVAL has no secret-dependent branches or tables, but the compiler is not bound to keep it that way, so prefer hosts with PCLMULQDQ or PMULL where side channels matter. See [`HARDWARE_ACCELERATION.md`](HARDWARE_ACCELERATION.md).
 - **Zeroisation on decrypt failure.** The plaintext span is wiped before `decrypt()` returns `false`, so a caller cannot accidentally use unauthenticated bytes.
 - **Key material lifetime.** `Aes128Key` / `Aes256Key` zero on destruction; the per-message derived subkeys are local to the encrypt/decrypt frames and not exposed.
 - **Test conformance.** `aes_gcm_siv_test.cpp` covers RFC 8452 Appendix A (POLYVAL) and the dot-product test vector; `aes128_gcm_siv_test.cpp` and `aes256_gcm_siv_test.cpp` cover RFC 8452 Appendix C.1 / C.2 known-answer vectors (including the C.1 test 2 POLYVAL intermediate value). Cross-checked against `pycryptodome` in `python/crypto/`.
@@ -97,7 +97,7 @@ using PCLMULQDQ on x86-64 and `vmull_p64` on aarch64.
 
 - [`AES`](AES_MODULE.md) — block cipher and key expansion used in key derivation and CTR.
 - [`POLYVAL`](POLYVAL_MODULE.md) — GF(2¹²⁸) universal hash used for the auth step.
-- [`AES-SIV`](AES_SIV_MODULE.md) — alternative nonce-misuse-resistant AEAD; CMAC-based instead of POLYVAL-based; higher per-key message budget but two-pass.
-- [`AES128_VS_AES256_REPORT.md`](AES128_VS_AES256_REPORT.md) — design note on choosing between key sizes and between SIV / GCM-SIV.
+- [`AES-SIV`](AES_SIV_MODULE.md) — the other nonce-misuse-resistant AEAD here; CMAC-based instead of POLYVAL-based; also two-pass.
+- [`AES-GCM`](AES_GCM_MODULE.md) — plain AES-GCM, for when nonces are guaranteed unique.
 - [`HARDWARE_ACCELERATION.md`](HARDWARE_ACCELERATION.md) — AES-NI / ARMv8 / PCLMUL feature detection.
 - [RFC 8452 — AES-GCM-SIV: Nonce Misuse-Resistant Authenticated Encryption](https://www.rfc-editor.org/rfc/rfc8452.html)

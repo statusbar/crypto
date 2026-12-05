@@ -15,12 +15,12 @@ callers never need to write platform `#ifdef`s.
 |--------------------|--------------------------------------|-------------------------------------|-------------------------------------|
 | AES-128 block      | ARMv8 Crypto (AESE / AESMC / AESD / AESIMC) | AES-NI (AESENC / AESENCLAST / AESDEC / AESDECLAST) | Constant-time bitsliced AES (no tables) |
 | AES-256 block      | ARMv8 Crypto (14 rounds)             | AES-NI (14 rounds)                  | Same SW core, 14-round schedule     |
-| AES-128/256 ×4 pipeline | ARMv8 Crypto interleaved        | AES-NI interleaved                  | Four sequential SW block calls      |
+| AES-128 ×4 pipeline | ARMv8 Crypto interleaved        | AES-NI interleaved                  | Four sequential SW block calls      |
 | SHA-256            | ARMv8.0 SHA-2 (SHA256H / SHA256H2 / SHA256SU0 / SHA256SU1) | SHA-NI (SHA256RNDS2 / SHA256MSG1 / SHA256MSG2) | Portable round-loop SW              |
 | SHA-512            | ARMv8.2-A SHA-512 (SHA512H / SHA512H2 / SHA512SU0 / SHA512SU1) — *currently delegates to SW pending validation* | None (x86 has no SHA-512 ISA — delegates to SW) | Portable round-loop SW |
-| POLYVAL            | PMULL / PMULL2 (carry-less mul, part of ARMv8 AES feature set) | PCLMULQDQ                | GF(2^128) shift-and-XOR loops       |
+| POLYVAL (and GHASH, which AES-GCM computes through POLYVAL) | PMULL / PMULL2 (carry-less mul, part of ARMv8 AES feature set) | PCLMULQDQ                | GF(2^128) shift-and-XOR loops       |
 
-CMAC, GCM-SIV, SIV, ECIES, and the KDFs do not have dedicated HW paths
+CMAC, GCM, GCM-SIV, SIV, ECIES, HPKE, and the KDFs do not have dedicated HW paths
 of their own — they inherit acceleration through the AES, SHA, and
 POLYVAL primitives they consume.
 
@@ -34,7 +34,7 @@ compile-time gate with a runtime probe:
 - **Compile-time gate.** The accelerated bodies only exist when the
   compiler was invoked with the relevant feature flags — `__AES__` /
   `__SHA__` / `__PCLMUL__` on x86-64, `__ARM_FEATURE_AES` /
-  `__ARM_FEATURE_SHA2` on ARM64. The umbrella sets
+  `__ARM_FEATURE_SHA2` on ARM64. crypto's CMake sets the cache variable
   `STATUSBAR_CRYPTO_ARCH_FLAGS` to `-mcpu=native+aes+sha2+sha3` on a
   native ARM64 build, `-march=armv8-a+crypto` on a cross-build, and
   `-maes;-mpclmul;-msha;-msse4.1` on x86-64 (see
@@ -81,12 +81,12 @@ but not guaranteed so by the optimizer.
 
 ## Performance posture
 
-Benchmarks live in `statusbar-crypto-bench` (built only when
-`STATUSBAR_HAS_INT128` is set) and run via `cmake --build build --target
-run-all-benches`. Expect the HW path to be roughly 3–10× faster than SW
-for AES and SHA-256, and substantially more for POLYVAL where SW has no
-parallelism to extract. The `aes*_encrypt_blocks_x4_hw` pipelined
-variants exist specifically because AESENC has 3–4 cycle latency but
+`statusbar-crypto-bench` (built only when the CMake check
+`STATUSBAR_HAS_INT128` passes) times the AES-128 block and SHA-256 on both
+the software and the hardware path, so you can measure the gap on your own
+CPU: `cmake --build build --target run-crypto-bench` (or `run-all-benches`).
+It does not time POLYVAL. The `aes128_encrypt_blocks_x4_hw` pipelined
+helper exists because AESENC has 3–4 cycle latency but
 1-cycle throughput on modern cores — issuing four independent block
 operations keeps the AES unit fed.
 
@@ -125,9 +125,11 @@ controllable:
    the hardware paths at all. Use it for deployments on known-capable
    hardware, where a software fallback can only mean the platform is
    lying. SHA-512 is exempt — it has no hardware backend yet, so there
-   is nothing to require. Note that Raspberry Pi SoCs (BCM2711/BCM2712)
-   do not implement the ARMv8 crypto extensions; this option is not for
-   Pi-class targets.
+   is nothing to require. Know your SoC before you turn it on: the
+   Raspberry Pi 5's BCM2712 (Cortex-A76) has the ARMv8 crypto
+   extensions (its `/proc/cpuinfo` lists `aes pmull sha2`), so the
+   option works there. The Pi 4's BCM2711 (Cortex-A72) does not have
+   them, so a `REQUIRE_HW` build aborts on a Pi 4.
 
 ## Disabling HW
 

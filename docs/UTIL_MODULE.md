@@ -6,7 +6,8 @@ Shared internals for every other crypto module: RAII secure-zeroing
 containers for key material, the `STATUSBAR_CRYPTO_HAS_INT128` feature
 toggle that gates the 64-bit elliptic-curve implementations, ADL-driven
 C++23 concepts for pluggable signing/key-agreement back ends, endian
-load/store helpers, and a tiny self-registered test harness.
+load/store helpers, the CPU feature probes and backend report, and a
+tiny check-and-report helper used by the fuzzers.
 
 ## Overview
 
@@ -40,11 +41,12 @@ client code substitute hardware-backed enclave key types via ADL-visible
 overloads without touching the call sites. `static_assert`s confirm the
 software key types satisfy the concepts at compile time.
 
-`test.hpp` is the tiny harness reused by every `*_test.cpp` in the
-package: a global `failures` counter, a `check(cond, name)` macro-free
-helper, a `report(name)` summary, and a `do_not_optimize()` barrier
-backed by inline asm. It is intentionally minimal — heavier test
-infrastructure lives in `statusbar-core`'s `test/` module.
+`test.hpp` is a tiny helper: a global `failures` counter, a
+`check(cond, name)` macro-free helper, a `report(name)` summary, and a
+`do_not_optimize()` barrier backed by inline asm. Today only the fuzzers
+include it. The unit tests (`*_test.cpp`) all use
+statusbar-core's test framework (`statusbar/test/test.hpp`, with `TEST`
+and `TEST_MAIN`).
 
 ## Key types
 
@@ -66,8 +68,7 @@ infrastructure lives in `statusbar-core`'s `test/` module.
 - `internal::Uint128` / `internal::Int128` — `__uint128_t` / `__int128_t`
   aliases, defined only when `STATUSBAR_CRYPTO_HAS_INT128` is set.
 - `test::check()`, `test::report()`, `test::do_not_optimize()` — the
-  test-helper trio used by every `*_test.cpp` and several
-  `*_fuzzer.cpp` files.
+  helper trio in `test.hpp`, used by 12 of the `*_fuzzer.cpp` files.
 
 ## Public headers
 
@@ -120,8 +121,8 @@ infrastructure lives in `statusbar-core`'s `test/` module.
   curve, ECIES, and PKCS#8 wrappers — they `#if`-guard their entire
   bodies on it. Code paths that need to run on 32-bit hosts must use
   the explicit `*32` implementations (`x25519_32`, `p256_fe32`, …).
-- `test.hpp` lives in the public header tree because fuzzers and tests
-  in sibling modules consume it. `standalone_driver.cpp` in this
+- `test.hpp` lives in the public header tree because fuzzers in
+  sibling modules include it. `standalone_driver.cpp` in this
   directory is the macOS fuzzer driver (see [FUZZING.md](FUZZING.md));
   it is intentionally not a header.
 - The ADL-based concepts mean enclave key types must define their

@@ -98,6 +98,12 @@ scalar multiplication, key generation, point encoding — run on a
   Eliminates the catastrophic-nonce-reuse failure mode of FIPS 186-5
   random-`k` ECDSA. Nonces are drawn by RFC 6979 rejection sampling
   (candidates `≥ n` are rejected, not reduced) so `k` is uniform.
+- **Scalar range check.** `verify` rejects a signature whose `r` or
+  `s` is zero or at or above the group order `n`. The check is a
+  constant-time byte compare against `n`
+  (`p256_scalar_bytes_below_order` in `p256_wire_constants.hpp`), so a
+  signature with `s + n` in place of `s` fails. Both the 64-bit and
+  the 32-bit backends do this; `p256_ecdsa_test.cpp` pins it.
 - **Signature malleability.** `verify` accepts both `s` and `n − s` for a
   given message — it does not enforce low-`s`. If you dedupe or fingerprint
   signatures, canonicalize to low-`s` yourself.

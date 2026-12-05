@@ -117,14 +117,11 @@ profiles above.
   profile is checked against an independent reference of IEEE
   1363a-2004 11.3.2 (known-answer tests); no other IEEE 1722 ECC1
   implementation is known to exist to interoperate with.
-- **Constant-time posture is bounded by the AES backend.** ECDH,
-  KDF, and HMAC layers are constant-time. AES-256-CBC delegates to
-  the [`aes`](AES_MODULE.md) module, which is constant-time **only**
-  when an AES-NI / ARMv8 Crypto Extensions hardware path is
-  available. On platforms without hardware AES the software T-table
-  is potentially vulnerable to cache-timing side channels (Prime+
-  Probe, Spectre-class). Verify your platform's capability before
-  using ECIES for high-value key material — see
+- **Constant-time posture.** ECDH, KDF, and HMAC layers are
+  constant-time. AES-256-CBC delegates to the [`aes`](AES_MODULE.md)
+  module, which is constant-time on every path: the AES-NI / ARMv8
+  instructions where the CPU has them, otherwise the bitsliced
+  software core with no tables. See
   [`HARDWARE_ACCELERATION.md`](HARDWARE_ACCELERATION.md).
 - **Encrypt-then-MAC.** Decryption verifies the HMAC tag **before**
   unpadding / returning the plaintext, with a constant-time
@@ -154,6 +151,6 @@ profiles above.
 - [`kdf2`](KDF2_MODULE.md) — KDF for the P-256 profile.
 - [`aes_cbc`](AES_CBC_MODULE.md) — AES-256-CBC-IV0 bulk cipher used by both profiles.
 - [`aes_gcm_siv`](AES_GCM_SIV_MODULE.md) / [`aes_siv`](AES_SIV_MODULE.md) — alternative AEADs, **not** wired into the ECIES profiles here.
-- [`HARDWARE_ACCELERATION.md`](HARDWARE_ACCELERATION.md) — AES cache-timing posture per platform.
+- [`HARDWARE_ACCELERATION.md`](HARDWARE_ACCELERATION.md) — which AES path runs on which platform.
 - [IEEE 1722-2025 clause 17.3](https://standards.ieee.org/standard/1722-2025.html) — EECF / ECC1 DL/ECIES profile (P-256 flavor).
 - [IEEE 1363a-2004 §11.3](https://standards.ieee.org/standard/1363a-2004.html) — DL/ECIES scheme.

@@ -2,7 +2,7 @@
 
 # Fuzzing
 
-`statusbar-crypto` ships 17 libFuzzer-style harnesses, one per
+`statusbar-crypto` ships 19 libFuzzer-style fuzzers, at least one per
 cryptographic primitive. Each `*_fuzzer.cpp` defines
 `LLVMFuzzerTestOneInput(data, size)`, parses the byte buffer into the
 inputs the primitive expects, runs the operation (typically a
@@ -24,6 +24,7 @@ same `LLVMFuzzerTestOneInput`.
 | `aes128_siv_fuzzer`              | `aes_siv/`    | 32-byte AES-128-SIV key + AAD/plaintext split; same invariants as `aes_siv_fuzzer` for the 128-bit variant. |
 | `aes_gcm_siv_fuzzer`             | `aes_gcm_siv/`| 32-byte key + 12-byte nonce + AAD/plaintext split; round-trips RFC 8452 AES-256-GCM-SIV with AAD. |
 | `aes128_gcm_siv_fuzzer`          | `aes_gcm_siv/`| 16-byte key + 12-byte nonce + AAD/plaintext split; same as above for AES-128-GCM-SIV. |
+| `aes_gcm_fuzzer`                 | `aes_gcm/`    | 32-byte key + 12-byte nonce + split byte, rest split into AAD/plaintext; round-trips AES-256-GCM, then checks that a flipped ciphertext bit and a dropped AAD are rejected. |
 | `sha256_fuzzer`                  | `sha/`        | Arbitrary bytes; computes SHA-256, SHA-512, HMAC-SHA-256 and cross-checks the `_secure_*` variants against the regular ones. |
 | `polyval_fuzzer`                 | `polyval/`    | 16-byte POLYVAL key + 16-byte-multiple input; cross-checks `polyval_sw` against `polyval_hw` for bit-identical results. |
 | `hkdf_fuzzer`                    | `hkdf/`       | First two bytes split the buffer into salt / IKM / info; exercises extract, expand, and the one-shot wrapper. |
@@ -34,10 +35,13 @@ same `LLVMFuzzerTestOneInput`.
 | `p256_ecdsa_fuzzer`              | `p256/`       | 32-byte seed + message; signs, verifies, and confirms a 1-bit-flipped (r,s) fails. |
 | `ecies_fuzzer`                   | `ecies/`      | 32-byte recipient seed + 32-byte sender entropy + plaintext; round-trips ECIES encrypt/decrypt. |
 | `pkcs8_fuzzer`                   | `pkcs8/`      | Arbitrary bytes fed to all four DER importers (`spki_import_ed25519`, `pkcs8_import_ed25519`, `spki_import_p256`, `pkcs8_import_p256`); export-then-import round-trip on 32-byte prefix. |
+| `hpke_fuzzer`                    | `hpke/`       | KEM byte (DHKEM P-256 or X25519) + two 32-byte ikm values (recipient, ephemeral) + two split bytes for info/AAD/plaintext; base-mode setup on both sides, one message round trip, then a flipped tag bit must fail. |
 
-The six fuzzers in the lower half of the table (`x25519`, `ed25519`,
-`p256_*`, `ecies`, `pkcs8`) are gated on `STATUSBAR_CRYPTO_HAS_INT128`
-and stub out their `main` body on 32-bit hosts — see [`util`](UTIL_MODULE.md).
+The seven fuzzers in the lower half of the table (`x25519`, `ed25519`,
+`p256_*`, `ecies`, `pkcs8`, `hpke`) need the 64-bit curve code. Without
+`STATUSBAR_CRYPTO_HAS_INT128` the `ecies`, `pkcs8` and `hpke` directories
+are not built at all, and the others compile to an empty body — see
+[`util`](UTIL_MODULE.md).
 
 ## Building with fuzzers enabled
 
@@ -45,8 +49,9 @@ and stub out their `main` body on 32-bit hosts — see [`util`](UTIL_MODULE.md).
 ./local-build.sh -DENABLE_FUZZING=ON
 ```
 
-The umbrella's [`cmake/fuzzing.cmake`](../../cmake/fuzzing.cmake) wires
-the toolchain. The option defaults **ON** on Linux when the C++ compiler
+statusbar-core's `cmake/fuzzing.cmake`
+([`../../core/cmake/fuzzing.cmake`](../../core/cmake/fuzzing.cmake) in an
+umbrella checkout) wires the toolchain. The option defaults **ON** on Linux when the C++ compiler
 is clang (the project's required toolchain), and **OFF** on Apple
 platforms — Homebrew's libFuzzer runtime has an ABI mismatch with the
 project's libc++ build, so the macOS path uses the standalone driver
@@ -56,13 +61,13 @@ opt into the macOS standalone build.
 On Linux each fuzzer is built with
 `-fsanitize=fuzzer,address,undefined`; on macOS with
 `-fsanitize=address,undefined` plus the standalone driver supplying
-`main()`. Either way the fuzz binaries land directly under
-`build/` next to the test binary.
+`main()`. Either way each fuzz binary lands in its module's build
+directory, e.g. `build/statusbar/crypto/aes_cbc/aes_cbc_fuzzer`.
 
 ## Running
 
-Two umbrella CMake targets are registered automatically once fuzzing is
-enabled:
+Two CMake targets from core's `statusbar_register_fuzz_targets()` are
+registered once fuzzing is enabled:
 
 ```
 cmake --build build --target fuzz-smoke   # one random 256-byte seed per fuzzer
@@ -73,7 +78,7 @@ cmake --build build --target fuzz-all     # 30 s libFuzzer campaign on Linux,
 `fuzz-smoke` is the CI-friendly check: it runs each `*_fuzzer` binary
 with `-runs=1 -timeout=5` over a freshly generated random seed, so a
 full pass takes seconds. `fuzz-all` is the actual campaign — it shells
-out to [`cmake/fuzz-all.sh`](../../cmake/fuzz-all.sh) which discovers
+out to core's `cmake/fuzz-all.sh`, which discovers
 every `*_fuzzer` under the build tree and runs them with persistent
 corpora.
 
@@ -83,7 +88,7 @@ Each fuzzer is a normal libFuzzer-compatible binary; on Linux call it
 directly with the usual flags:
 
 ```
-./build/aes_cbc_fuzzer -max_total_time=60 -max_len=4096 \
+./build/statusbar/crypto/aes_cbc/aes_cbc_fuzzer -max_total_time=60 -max_len=4096 \
     build/fuzz/corpus/aes_cbc_fuzzer
 ```
 
@@ -91,7 +96,7 @@ On macOS the standalone driver takes input *files* as positional
 arguments:
 
 ```
-./build/aes_cbc_fuzzer corpus/seed1.bin corpus/seed2.bin
+./build/statusbar/crypto/aes_cbc/aes_cbc_fuzzer corpus/seed1.bin corpus/seed2.bin
 ```
 
 The driver reads each file (up to 10 MB) and invokes
@@ -114,8 +119,8 @@ incrementally. `fuzz-smoke` writes its one-off random seeds to
 `crypto/statusbar/crypto/util/standalone_driver.cpp` provides a minimal
 `main()` that links into every fuzz binary on macOS. It exists because
 the Homebrew-LLVM libFuzzer runtime is incompatible with the libc++
-stdlib the rest of the project uses — see the comment block at the top
-of [`cmake/fuzzing.cmake`](../../cmake/fuzzing.cmake). The driver loops
+stdlib the rest of the project uses — see `add_crypto_fuzzer()` in
+[`statusbar/crypto/CMakeLists.txt`](../statusbar/crypto/CMakeLists.txt). The driver loops
 over `argv[1..]`, reads each file into a `std::vector<uint8_t>`, and
 calls `LLVMFuzzerTestOneInput`. There is no mutation, scheduling, or
 coverage feedback — it is a deterministic replay tool. For real
@@ -126,9 +131,8 @@ mutation-based fuzzing, run on Linux.
 - [HARDWARE_ACCELERATION.md](HARDWARE_ACCELERATION.md) — the fuzzers
   generally call `_sw` so a single corpus is portable across CPUs;
   the POLYVAL fuzzer additionally cross-checks `_sw` against `_hw`.
-- [`util`](UTIL_MODULE.md) — `test::do_not_optimize()` used by several
-  harnesses to prevent the compiler from eliding the operation being
-  fuzzed; `STATUSBAR_CRYPTO_HAS_INT128` gates the EC-based fuzzers.
-- [`cmake/fuzz-smoke.sh`](../../cmake/fuzz-smoke.sh),
-  [`cmake/fuzz-all.sh`](../../cmake/fuzz-all.sh) — the shell drivers
-  invoked by the CMake targets above.
+- [`util`](UTIL_MODULE.md) — `test.hpp`, which 12 of the fuzzers
+  include; `STATUSBAR_CRYPTO_HAS_INT128` gates the EC-based fuzzers.
+- statusbar-core's [docs/BUILD_SYSTEM.md](../../core/docs/BUILD_SYSTEM.md)
+  — `fuzzing.cmake`, `fuzz-smoke.sh` and `fuzz-all.sh`, the shell drivers
+  behind the CMake targets above.

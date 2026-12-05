@@ -32,8 +32,9 @@ is known.
 Both functions defer all block work to `aes256_expand_key_hw` and
 `aes256_encrypt_block_hw` / `aes256_decrypt_block_hw` from the
 [`aes`](AES_MODULE.md) submodule. On hosts with AES-NI or ARMv8 Crypto
-Extensions, that means cache-timing-resistant block operations; on hosts
-without, it means the software S-box fallback (see caveats below).
+Extensions those calls run on the AES instructions; on hosts without, they
+run on the constant-time bitsliced software core. Neither path uses
+secret-indexed tables.
 
 The encrypt path emits ciphertext into a caller-provided span and chains
 sequentially: `C[0] = AES(K, P[0] xor 0)`, `C[i] = AES(K, P[i] xor C[i-1])`,
@@ -62,7 +63,7 @@ span on failure.
 - **Unauthenticated.** CBC provides confidentiality only; an attacker who controls the ciphertext can flip plaintext bits in predictable ways. Always pair with an integrity check appropriate to the surrounding protocol — for ECIES, the outer construction's MAC fills that role; for general use, prefer [AES-SIV](AES_SIV_MODULE.md) or [AES-GCM-SIV](AES_GCM_SIV_MODULE.md).
 - **All-zero IV.** This is the IEEE 1363a-2004 "CBC-IV0" profile, *not* general-purpose CBC. Encrypting two distinct plaintexts with the same key under this entry point leaks whether they share a common prefix at block granularity. Safe only when the key is freshly derived for one message (which is exactly the IEEE 1363a ECIES usage pattern).
 - **Padding-oracle posture.** Decrypt returns an empty span on padding failure; the padding check and the empty-span computation are constant-time *internally*, but the return value itself is a one-bit oracle. Callers must not amplify it — no different error messages, no different latency in caller-side handling. The header carries a `@warning` to that effect; see also `aes_cbc.hpp` lines 60–67.
-- **Hardware-vs-software side channels.** Block ops dispatch through `*_hw` wrappers and inherit AES-NI / ARMv8 constant-time guarantees where available; on software fallback they are exposed to cache-timing attacks. See [`HARDWARE_ACCELERATION.md`](HARDWARE_ACCELERATION.md) and the caveats in [`AES_MODULE.md`](AES_MODULE.md).
+- **Hardware-vs-software side channels.** Block ops dispatch through `*_hw` wrappers. The AES-NI / ARMv8 instructions are constant-time, and so is the software fallback, a bitsliced core with no tables. See [`HARDWARE_ACCELERATION.md`](HARDWARE_ACCELERATION.md) and the caveats in [`AES_MODULE.md`](AES_MODULE.md).
 - **No AES-128 variant** is provided. The protocol that drives this submodule (IEEE 1722 / IEEE 1363a ECIES) standardises on AES-256 for the symmetric envelope. If you need AES-128-CBC for a different protocol, prefer AES-SIV / GCM-SIV instead — adding another CBC entry point is a deliberate non-goal.
 - **Test posture.** `aes_cbc_test.cpp` covers round-trip encrypt/decrypt, block-aligned input (forcing a full padding block), and varied lengths through Python `cryptography` cross-checks (see `python/crypto/`). The implementation does **not** ship inline RFC 3602 / NIST CAVP test vectors — conformance is validated through round-trip plus the Python reference cross-check; add fixed KATs here if the CAVP set becomes a hard requirement.
 - **Fuzz coverage.** `aes_cbc_fuzzer.cpp` drives the decrypt path with arbitrary input. See [`FUZZING.md`](FUZZING.md).
