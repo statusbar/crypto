@@ -1,3 +1,5 @@
+> History: the May 2026 design note on AES-128 vs AES-256 for AVB stream encryption. Kept for the record and not corrected: it contradicts itself in places and predates AES-GCM in this package. The current limits are on the [AES-GCM-SIV](../AES_GCM_SIV_MODULE.md) and [AES-SIV](../AES_SIV_MODULE.md) pages.
+
 <!-- Copyright 2026 Jeff Koftinoff <jeff.koftinoff@statusbar.com> -->
 
 # AES-128 vs AES-256 for AVB Stream Encryption
