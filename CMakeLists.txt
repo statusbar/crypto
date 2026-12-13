@@ -4,7 +4,7 @@
 cmake_minimum_required(VERSION 3.31)
 project(
   statusbar-crypto
-  VERSION 3.2.0
+  VERSION 4.0.0
   LANGUAGES CXX)
 
 include(GNUInstallDirs)
