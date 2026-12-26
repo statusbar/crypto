@@ -64,20 +64,13 @@ auto aes256_cbc_iv0_encrypt(Aes256Key const& key, span<uint8_t const> plaintext,
     return ciphertext.first(ct_len);
 }
 
-auto aes256_cbc_iv0_decrypt(Aes256Key const& key, span<uint8_t const> ciphertext, span<uint8_t> plaintext) -> span<uint8_t const>
-{  // NOLINT(statusbar-block-statements) a long block that waits for a split
-    if (ciphertext.empty() || ((ciphertext.size() % aes_block_size) != 0) || (plaintext.size() < ciphertext.size())) {
-        return {};
-    }
+namespace {
 
-    // Use hardware-accelerated AES when available; falls back to software otherwise.
-    // Hardware acceleration (AES-NI, ARMv8 Crypto Extensions) is cache-timing resistant.
-    auto rk = aes256_expand_key_hw(key);
+// CBC-decrypt whole blocks of @p ciphertext into @p plaintext with IV = 0:
+// P[0] = AES_dec(C[0]), P[i] = AES_dec(C[i]) XOR C[i-1].
+void cbc_iv0_decrypt_blocks(Aes256RoundKeys const& rk, span<uint8_t const> ciphertext, span<uint8_t> plaintext)
+{
     size_t const num_blocks = ciphertext.size() / aes_block_size;
-
-    // CBC decrypt
-    // P[0] = AES_dec(C[0]) XOR IV (IV = 0)
-    // P[i] = AES_dec(C[i]) XOR C[i-1]
     uint8_t prev[aes_block_size] = {};  // IV = all zeros
 
     for (size_t i = 0; i < num_blocks; ++i) {
@@ -95,12 +88,14 @@ auto aes256_cbc_iv0_decrypt(Aes256Key const& key, span<uint8_t const> ciphertext
         // Save current ciphertext block for next iteration
         span_copy(span<uint8_t>(prev, aes_block_size), ciphertext.subspan(off, aes_block_size));
     }
+}
 
-    // Verify and strip PKCS#7 padding (constant-time).
-    // PKCS#7 requires the last pad_val bytes to all equal pad_val,
-    // where pad_val is in [1, aes_block_size]. Non-padding bytes may have any value.
-    uint8_t const pad_val = plaintext[ciphertext.size() - 1];
-
+// The PKCS#7 defects of a decrypted message whose last byte is @p pad_val, in
+// constant time: zero when pad_val is in [1, aes_block_size] and the last
+// pad_val bytes all equal it, non-zero otherwise. Non-padding bytes may have
+// any value. @p padded holds at least one block.
+auto pkcs7_padding_defects(span<uint8_t const> padded, uint8_t pad_val) -> uint8_t
+{
     // Constant-time range check: pad_val must be in [1, 16]
     // pad_val - 1 must be in [0, 15], i.e., upper bits must be zero
     uint8_t bad = static_cast<uint8_t>(pad_val - 1) & 0xF0;
@@ -108,7 +103,7 @@ auto aes256_cbc_iv0_decrypt(Aes256Key const& key, span<uint8_t const> ciphertext
     // Verify padding bytes (constant-time, no branches on secret data).
     // Only check that padding-position bytes equal pad_val.
     for (size_t i = 0; i < aes_block_size; ++i) {
-        uint8_t const byte_val = plaintext[ciphertext.size() - 1 - i];
+        uint8_t const byte_val = padded[padded.size() - 1 - i];
         // Constant-time: is this a padding position? (i < pad_val)
         // In uint16_t: if i < pad_val, (i - pad_val) has high bit set
         uint16_t const diff = static_cast<uint16_t>(i) - static_cast<uint16_t>(pad_val);
@@ -121,11 +116,37 @@ auto aes256_cbc_iv0_decrypt(Aes256Key const& key, span<uint8_t const> ciphertext
         // Accumulate error: bad if this is a padding byte that doesn't match
         bad |= pad_mask & mismatch;
     }
+    return bad;
+}
 
-    // Return plaintext length or 0 in constant time (no branch on secret-derived 'bad').
+// The length of the message inside @p padded once its PKCS#7 padding is
+// stripped, or 0 when the padding is not valid, in constant time.
+auto pkcs7_unpadded_size(span<uint8_t const> padded) -> size_t
+{
+    uint8_t const pad_val = padded[padded.size() - 1];
+    uint8_t const bad = pkcs7_padding_defects(padded, pad_val);
+
+    // Length or 0 in constant time (no branch on secret-derived 'bad').
     // If bad == 0, mask = all-ones; if bad != 0, mask = 0.
     size_t const mask = static_cast<size_t>(-static_cast<size_t>(bad == 0));
-    return plaintext.first((ciphertext.size() - pad_val) & mask);
+    return (padded.size() - pad_val) & mask;
+}
+
+}  // namespace
+
+auto aes256_cbc_iv0_decrypt(Aes256Key const& key, span<uint8_t const> ciphertext, span<uint8_t> plaintext) -> span<uint8_t const>
+{
+    if (ciphertext.empty() || ((ciphertext.size() % aes_block_size) != 0) || (plaintext.size() < ciphertext.size())) {
+        return {};
+    }
+
+    // Use hardware-accelerated AES when available; falls back to software otherwise.
+    // Hardware acceleration (AES-NI, ARMv8 Crypto Extensions) is cache-timing resistant.
+    auto rk = aes256_expand_key_hw(key);
+    cbc_iv0_decrypt_blocks(rk, ciphertext, plaintext);
+
+    // Verify and strip PKCS#7 padding (constant-time).
+    return plaintext.first(pkcs7_unpadded_size(plaintext.first(ciphertext.size())));
 }
 
 }  // namespace statusbar::crypto
