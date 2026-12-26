@@ -18,8 +18,11 @@
 
 namespace statusbar::crypto {
 
-using internal::der_read_length;
-using internal::span_compare;
+using internal::der_take_bit_string_header;
+using internal::der_take_exact;
+using internal::der_take_header;
+using internal::der_take_one_byte_integer_in;
+using internal::der_take_outer_header;
 using internal::span_copy;
 using std::span;
 
@@ -43,56 +46,37 @@ auto spki_export_ed25519(Ed25519PublicKey const& pk) -> std::array<uint8_t, spki
 // Ed25519 SPKI import
 //
 
-auto spki_import_ed25519(span<uint8_t const> der) -> std::optional<Ed25519PublicKey>
-{  // NOLINT(statusbar-block-statements) a long block that waits for a split
+namespace {
+
+// Walk an Ed25519 SubjectPublicKeyInfo down to its key. True when pos is left
+// at a 32-byte public key that is the final element, ending exactly at the
+// buffer end (which rejects trailing data inside the SEQUENCE).
+auto spki_ed25519_locate_key(span<uint8_t const> der, size_t& pos) -> bool
+{
     if (der.size() < spki_ed25519_der_size) {
-        return std::nullopt;
+        return false;
     }
-
-    size_t pos = 0;
-
-    // Outer SEQUENCE
-    if ((pos >= der.size()) || (der[pos] != 0x30)) {
-        return std::nullopt;
+    // Outer SEQUENCE, spanning the entire buffer
+    if (!der_take_outer_header(der, pos, 0x30)) {
+        return false;
     }
-    ++pos;
-    auto seq_len = der_read_length(der, pos);
-    // The outer SEQUENCE must span the entire buffer exactly — no trailing data.
-    if ((seq_len == SIZE_MAX) || ((pos + seq_len) != der.size())) {
-        return std::nullopt;
-    }
-
     // AlgorithmIdentifier (7 bytes exact match)
-    if ((pos + sizeof(ed25519_algorithm_id)) > der.size()) {
-        return std::nullopt;
+    if (!der_take_exact(der, pos, ed25519_algorithm_id)) {
+        return false;
     }
-    if (!span_compare(der.subspan(pos, sizeof(ed25519_algorithm_id)), ed25519_algorithm_id)) {
-        return std::nullopt;
+    // BIT STRING with unused bits = 0
+    if (!der_take_bit_string_header(der, pos, 33)) {
+        return false;
     }
-    pos += sizeof(ed25519_algorithm_id);
+    return (pos + 32) == der.size();
+}
 
-    // BIT STRING
-    if ((pos >= der.size()) || (der[pos] != 0x03)) {
-        return std::nullopt;
-    }
-    ++pos;
-    auto bs_len = der_read_length(der, pos);
-    auto is_invalid_bitstring_length = [](size_t len, size_t min_len, size_t pos, size_t data_size) -> bool {
-        return (len == SIZE_MAX) || (len < min_len) || ((pos + len) > data_size);
-    };
-    if (is_invalid_bitstring_length(bs_len, 33, pos, der.size())) {
-        return std::nullopt;
-    }
+}  // namespace
 
-    // Unused bits = 0
-    if ((pos >= der.size()) || (der[pos] != 0x00)) {
-        return std::nullopt;
-    }
-    ++pos;
-
-    // Extract 32-byte public key — it is the final element, ending exactly at
-    // the buffer end (rejects trailing data inside the SEQUENCE).
-    if ((pos + 32) != der.size()) {
+auto spki_import_ed25519(span<uint8_t const> der) -> std::optional<Ed25519PublicKey>
+{
+    size_t pos = 0;
+    if (!spki_ed25519_locate_key(der, pos)) {
         return std::nullopt;
     }
 
@@ -118,61 +102,45 @@ auto pkcs8_export_ed25519(span<uint8_t const, 32> seed) -> std::array<uint8_t, p
 // Ed25519 PKCS#8 import
 //
 
-auto pkcs8_import_ed25519(span<uint8_t const> der) -> std::optional<Ed25519PrivateKey>
-{  // NOLINT(statusbar-block-statements) a long block that waits for a split
+namespace {
+
+// Walk an Ed25519 PrivateKeyInfo down to its seed. True when pos is left at
+// the 32-byte seed inside the inner OCTET STRING.
+auto pkcs8_ed25519_locate_seed(span<uint8_t const> der, size_t& pos) -> bool
+{
     if (der.size() < pkcs8_ed25519_der_size) {
-        return std::nullopt;
+        return false;
     }
-
-    size_t pos = 0;
-
-    // Outer SEQUENCE
-    if ((pos >= der.size()) || (der[pos] != 0x30)) {
-        return std::nullopt;
+    // Outer SEQUENCE, spanning the entire buffer
+    if (!der_take_outer_header(der, pos, 0x30)) {
+        return false;
     }
-    ++pos;
-    auto outer_len = der_read_length(der, pos);
-    // The outer SEQUENCE must span the entire buffer exactly — no trailing data.
-    if ((outer_len == SIZE_MAX) || ((pos + outer_len) != der.size())) {
-        return std::nullopt;
-    }
-
     // Version INTEGER (accept 0 or 1)
-    if (((pos + 3) > der.size()) || (der[pos] != 0x02) || (der[pos + 1] != 0x01) || (der[pos + 2] > 0x01)) {
-        return std::nullopt;
+    if (!der_take_one_byte_integer_in(der, pos, 0x00, 0x01)) {
+        return false;
     }
-    pos += 3;
-
     // AlgorithmIdentifier (7 bytes exact match)
-    if ((pos + sizeof(ed25519_algorithm_id)) > der.size()) {
-        return std::nullopt;
+    if (!der_take_exact(der, pos, ed25519_algorithm_id)) {
+        return false;
     }
-    if (!span_compare(der.subspan(pos, sizeof(ed25519_algorithm_id)), ed25519_algorithm_id)) {
-        return std::nullopt;
-    }
-    pos += sizeof(ed25519_algorithm_id);
-
     // Outer OCTET STRING (wrapping CurvePrivateKey)
-    if ((pos >= der.size()) || (der[pos] != 0x04)) {
-        return std::nullopt;
+    if (!der_take_header(der, pos, 0x04).has_value()) {
+        return false;
     }
-    ++pos;
-    auto outer_octet_len = der_read_length(der, pos);
-    if ((outer_octet_len == SIZE_MAX) || ((pos + outer_octet_len) > der.size())) {
-        return std::nullopt;
-    }
+    // Inner OCTET STRING (the actual 32-byte seed). Bounds check only: an
+    // optional [1] publicKey (RFC 8410) may legitimately follow the private
+    // key, so the seed is not required to be the last element. Trailing data
+    // after the whole structure is already rejected by the outer SEQUENCE
+    // spanning the buffer.
+    return der_take_header(der, pos, 0x04) == std::optional<size_t>{32};
+}
 
-    // Inner OCTET STRING (the actual 32-byte seed)
-    if ((pos >= der.size()) || (der[pos] != 0x04)) {
-        return std::nullopt;
-    }
-    ++pos;
-    auto seed_len = der_read_length(der, pos);
-    // Bounds check only: an optional [1] publicKey (RFC 8410) may legitimately
-    // follow the private key, so the seed is not required to be the last
-    // element. Trailing data after the whole structure is already rejected by
-    // the outer-SEQUENCE-spans-buffer check above.
-    if ((seed_len != 32) || ((pos + 32) > der.size())) {
+}  // namespace
+
+auto pkcs8_import_ed25519(span<uint8_t const> der) -> std::optional<Ed25519PrivateKey>
+{
+    size_t pos = 0;
+    if (!pkcs8_ed25519_locate_seed(der, pos)) {
         return std::nullopt;
     }
 

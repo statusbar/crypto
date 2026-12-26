@@ -14,6 +14,7 @@
 #include "statusbar/test/test.hpp"
 
 #include <cstring>
+#include <optional>
 #include <vector>
 
 using namespace statusbar;
@@ -1226,6 +1227,232 @@ TEST(pkcs8, ed25519_pkcs8_import_detailed_errors)
         auto result = pkcs8_import_ed25519(der);
         EXPECT_TRUE(!result.has_value());
     }
+}
+
+//
+// DER take helpers
+//
+
+TEST(pkcs8, der_long_length_header_is_invalid)
+{
+    using statusbar::crypto::internal::der_long_length_header_is_invalid;
+
+    // One or two length bytes that the data holds are taken.
+    EXPECT_TRUE(!der_long_length_header_is_invalid(1, 1, 2));
+    EXPECT_TRUE(!der_long_length_header_is_invalid(2, 1, 3));
+    // Each term alone refuses: no bytes, more than two, more than the data holds.
+    EXPECT_TRUE(der_long_length_header_is_invalid(0, 1, 3));
+    EXPECT_TRUE(der_long_length_header_is_invalid(3, 1, 8));
+    EXPECT_TRUE(der_long_length_header_is_invalid(2, 1, 2));
+    EXPECT_TRUE(der_long_length_header_is_invalid(1, 2, 2));
+}
+
+TEST(pkcs8, der_bit_string_length_is_invalid)
+{
+    using statusbar::crypto::internal::der_bit_string_length_is_invalid;
+
+    // A length of at least the minimum that the data holds is taken.
+    EXPECT_TRUE(!der_bit_string_length_is_invalid(33, 33, 10, 43));
+    EXPECT_TRUE(!der_bit_string_length_is_invalid(34, 33, 10, 44));
+    // Each term alone refuses: unreadable, too short, longer than the data.
+    EXPECT_TRUE(der_bit_string_length_is_invalid(SIZE_MAX, 0, 0, SIZE_MAX));
+    EXPECT_TRUE(der_bit_string_length_is_invalid(32, 33, 10, 100));
+    EXPECT_TRUE(der_bit_string_length_is_invalid(33, 33, 10, 42));
+}
+
+TEST(pkcs8, der_has_one_byte_integer)
+{
+    using statusbar::crypto::internal::der_has_one_byte_integer;
+
+    uint8_t const buf[] = {0x03, 0x01, 0x07, 0x02, 0x01, 0x09, 0x02, 0x02, 0x00, 0x02, 0x01};
+    span<uint8_t const> const data(buf);
+
+    // INTEGER, length 1, one value byte, all inside the data.
+    EXPECT_TRUE(der_has_one_byte_integer(data, 3));
+    // Each term alone refuses: the tag is not INTEGER, the length is not 1,
+    // the value byte is missing.
+    EXPECT_TRUE(!der_has_one_byte_integer(data, 0));
+    EXPECT_TRUE(!der_has_one_byte_integer(data, 6));
+    EXPECT_TRUE(!der_has_one_byte_integer(data, 9));
+}
+
+TEST(pkcs8, der_take_one_byte_integer)
+{
+    using statusbar::crypto::internal::der_take_one_byte_integer;
+
+    uint8_t const buf[] = {0x02, 0x01, 0x07, 0x02, 0x02, 0x00, 0x01};
+    span<uint8_t const> const data(buf);
+
+    size_t pos = 0;
+    EXPECT_TRUE(der_take_one_byte_integer(data, pos) == std::optional<uint8_t>{0x07});
+    EXPECT_TRUE(pos == 3);
+    // A two-byte INTEGER is not taken.
+    EXPECT_TRUE(!der_take_one_byte_integer(data, pos).has_value());
+}
+
+TEST(pkcs8, der_take_one_byte_integer_tells_the_value_255_from_nothing)
+{
+    using statusbar::crypto::internal::der_take_one_byte_integer;
+
+    // The largest value byte is a value like any other, and an INTEGER that
+    // is not there is nothing: the two cannot be mistaken for each other.
+    uint8_t const buf[] = {0x02, 0x01, 0xFF};
+    span<uint8_t const> const data(buf);
+
+    size_t pos = 0;
+    EXPECT_TRUE(der_take_one_byte_integer(data, pos) == std::optional<uint8_t>{0xFF});
+    pos = 0;
+    EXPECT_TRUE(!der_take_one_byte_integer(data.first(2), pos).has_value());
+}
+
+TEST(pkcs8, der_take_one_byte_integer_in)
+{
+    using statusbar::crypto::internal::der_take_one_byte_integer_in;
+
+    uint8_t const buf[] = {0x02, 0x01, 0x05, 0x04, 0x01, 0x05};
+    span<uint8_t const> const data(buf);
+
+    // An INTEGER whose value is inside the range, and on each of its ends.
+    size_t pos = 0;
+    EXPECT_TRUE(der_take_one_byte_integer_in(data, pos, 0x04, 0x06));
+    EXPECT_TRUE(pos == 3);
+    pos = 0;
+    EXPECT_TRUE(der_take_one_byte_integer_in(data, pos, 0x05, 0x06));
+    pos = 0;
+    EXPECT_TRUE(der_take_one_byte_integer_in(data, pos, 0x04, 0x05));
+    pos = 0;
+    EXPECT_TRUE(der_take_one_byte_integer_in(data, pos, 0x05, 0x05));
+    // Each term alone refuses: no INTEGER at pos, a value below the range, a
+    // value above it.
+    pos = 3;
+    EXPECT_TRUE(!der_take_one_byte_integer_in(data, pos, 0x00, 0xFF));
+    pos = 0;
+    EXPECT_TRUE(!der_take_one_byte_integer_in(data, pos, 0x06, 0xFF));
+    pos = 0;
+    EXPECT_TRUE(!der_take_one_byte_integer_in(data, pos, 0x00, 0x04));
+    // The whole range of a byte still refuses an INTEGER that is not there.
+    pos = 0;
+    EXPECT_TRUE(!der_take_one_byte_integer_in(data.first(2), pos, 0x00, 0xFF));
+}
+
+TEST(pkcs8, der_take_byte)
+{
+    using statusbar::crypto::internal::der_take_byte;
+
+    uint8_t const buf[] = {0x30, 0x04};
+    span<uint8_t const> const data(buf);
+
+    size_t pos = 0;
+    EXPECT_TRUE(der_take_byte(data, pos, 0x30));
+    EXPECT_TRUE(pos == 1);
+    // Another byte than the expected one is not taken.
+    EXPECT_TRUE(!der_take_byte(data, pos, 0x30));
+    pos = 1;
+    EXPECT_TRUE(der_take_byte(data, pos, 0x04));
+    EXPECT_TRUE(pos == 2);
+    // Nothing is left to take, at the end of the data or past it.
+    EXPECT_TRUE(!der_take_byte(data, pos, 0x04));
+    pos = 3;
+    EXPECT_TRUE(!der_take_byte(data, pos, 0x04));
+    // The last byte the caller may read is the last byte of the span.
+    pos = 0;
+    EXPECT_TRUE(!der_take_byte(data.first(0), pos, 0x30));
+}
+
+TEST(pkcs8, der_take_header)
+{
+    using statusbar::crypto::internal::der_take_header;
+
+    uint8_t const buf[] = {0x04, 0x02, 0xAA, 0xBB};
+    span<uint8_t const> const data(buf);
+
+    // Tag, length, and contents that fit.
+    size_t pos = 0;
+    EXPECT_TRUE(der_take_header(data, pos, 0x04) == std::optional<size_t>{2});
+    EXPECT_TRUE(pos == 2);
+    // Another tag.
+    pos = 0;
+    EXPECT_TRUE(!der_take_header(data, pos, 0x30).has_value());
+    // Contents longer than the data holds.
+    pos = 0;
+    EXPECT_TRUE(!der_take_header(data.first(3), pos, 0x04).has_value());
+    // A tag with no length after it.
+    pos = 0;
+    EXPECT_TRUE(!der_take_header(data.first(1), pos, 0x04).has_value());
+}
+
+TEST(pkcs8, der_take_outer_header)
+{
+    using statusbar::crypto::internal::der_take_outer_header;
+
+    uint8_t const buf[] = {0x30, 0x02, 0xAA, 0xBB, 0xCC};
+    span<uint8_t const> const data(buf);
+
+    // The contents end exactly where the data ends.
+    size_t pos = 0;
+    EXPECT_TRUE(der_take_outer_header(data.first(4), pos, 0x30));
+    EXPECT_TRUE(pos == 2);
+    // Trailing data after the contents.
+    pos = 0;
+    EXPECT_TRUE(!der_take_outer_header(data, pos, 0x30));
+    // Contents cut short.
+    pos = 0;
+    EXPECT_TRUE(!der_take_outer_header(data.first(3), pos, 0x30));
+    // Another tag.
+    pos = 0;
+    EXPECT_TRUE(!der_take_outer_header(data.first(4), pos, 0x31));
+    // A tag with no length after it.
+    pos = 0;
+    EXPECT_TRUE(!der_take_outer_header(data.first(1), pos, 0x30));
+}
+
+TEST(pkcs8, der_take_exact)
+{
+    using statusbar::crypto::internal::der_take_exact;
+
+    uint8_t const buf[] = {0x01, 0x02, 0x03, 0x04};
+    uint8_t const want[] = {0x02, 0x03};
+    uint8_t const other[] = {0x02, 0x04};
+    span<uint8_t const> const data(buf);
+
+    size_t pos = 1;
+    EXPECT_TRUE(der_take_exact(data, pos, want));
+    EXPECT_TRUE(pos == 3);
+    // Bytes that differ.
+    pos = 1;
+    EXPECT_TRUE(!der_take_exact(data, pos, other));
+    // More bytes expected than the data holds.
+    pos = 3;
+    EXPECT_TRUE(!der_take_exact(data, pos, want));
+    // Bytes that end exactly where the data ends are taken.
+    uint8_t const tail[] = {0x03, 0x04};
+    pos = 2;
+    EXPECT_TRUE(der_take_exact(data, pos, tail));
+    EXPECT_TRUE(pos == 4);
+}
+
+TEST(pkcs8, der_take_bit_string_header)
+{
+    using statusbar::crypto::internal::der_take_bit_string_header;
+
+    uint8_t const buf[] = {0x03, 0x03, 0x00, 0xAA, 0xBB};
+    span<uint8_t const> const data(buf);
+
+    // Tag, a long enough length, and unused bits of zero.
+    size_t pos = 0;
+    EXPECT_TRUE(der_take_bit_string_header(data, pos, 3));
+    EXPECT_TRUE(pos == 3);
+    // Shorter than the minimum.
+    pos = 0;
+    EXPECT_TRUE(!der_take_bit_string_header(data, pos, 4));
+    // Another tag.
+    uint8_t const octets[] = {0x04, 0x03, 0x00, 0xAA, 0xBB};
+    pos = 0;
+    EXPECT_TRUE(!der_take_bit_string_header(span<uint8_t const>(octets), pos, 3));
+    // Unused bits that are not zero.
+    uint8_t const unused[] = {0x03, 0x03, 0x01, 0xAA, 0xBB};
+    pos = 0;
+    EXPECT_TRUE(!der_take_bit_string_header(span<uint8_t const>(unused), pos, 3));
 }
 
 //
