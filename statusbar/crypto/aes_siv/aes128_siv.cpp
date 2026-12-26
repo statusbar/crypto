@@ -97,6 +97,23 @@ void aes_ctr_siv(Aes128RoundKeys const& rk, std::array<uint8_t, aes128_block_siz
     }
 }
 
+// The two round-key sets a combined SIV key expands to (RFC 5297 Section 2.6):
+// K1, its first half, keys the CMAC of S2V; K2, its second half, keys CTR.
+struct SivRoundKeys
+{
+    Aes128RoundKeys cmac;
+    Aes128RoundKeys ctr;
+};
+
+// Split the combined key in half and expand each half.
+auto expand_siv_key(Aes128SivKey const& key) -> SivRoundKeys
+{
+    Aes128Key k1, k2;
+    span_copy(k1.data, span<uint8_t const>(key.data).first<Aes128Key::LENGTH>());
+    span_copy(k2.data, span<uint8_t const>(key.data).last<Aes128Key::LENGTH>());
+    return SivRoundKeys{.cmac = aes128_expand_key_hw(k1), .ctr = aes128_expand_key_hw(k2)};
+}
+
 }  // anonymous namespace
 
 //
@@ -105,7 +122,7 @@ void aes_ctr_siv(Aes128RoundKeys const& rk, std::array<uint8_t, aes128_block_siz
 
 auto aes128_siv_encrypt(Aes128SivKey const& key, span<uint8_t> plaintext_to_ciphertext, span<uint8_t const> aad)
     -> std::array<uint8_t, aes128_block_size>
-{  // NOLINT(statusbar-block-statements) a long block that waits for a split
+{
     // Reject inputs that would overflow the CTR counter. RFC 5297 clears bits 31 and 63
     // of the IV before CTR mode, limiting the counter space to 2^31 blocks (not 2^32).
     if (plaintext_to_ciphertext.size() > (static_cast<uint64_t>(0x7FFFFFFF) * 16)) {
@@ -113,22 +130,17 @@ auto aes128_siv_encrypt(Aes128SivKey const& key, span<uint8_t> plaintext_to_ciph
     }
 
     // Split key: K1 for CMAC (S2V), K2 for CTR
-    Aes128Key k1, k2;
-    span_copy(k1.data, span<uint8_t const>(key.data).first<Aes128Key::LENGTH>());
-    span_copy(k2.data, span<uint8_t const>(key.data).last<Aes128Key::LENGTH>());
-
-    auto rk1 = aes128_expand_key_hw(k1);
-    auto rk2 = aes128_expand_key_hw(k2);
+    auto const rk = expand_siv_key(key);
 
     // Compute SIV tag via S2V over AAD and plaintext
-    auto siv = s2v(rk1, aad, plaintext_to_ciphertext);
+    auto siv = s2v(rk.cmac, aad, plaintext_to_ciphertext);
 
     // CTR encrypt: clear bits 31 and 63 (counting from right) for counter
     if (!plaintext_to_ciphertext.empty()) {
         auto Q = siv;
         Q[8] &= 0x7F;   // clear bit 63
         Q[12] &= 0x7F;  // clear bit 31
-        aes_ctr_siv(rk2, Q, plaintext_to_ciphertext);
+        aes_ctr_siv(rk.ctr, Q, plaintext_to_ciphertext);
     }
 
     return siv;
@@ -139,7 +151,7 @@ auto aes128_siv_decrypt(
     span<uint8_t> ciphertext_to_plaintext,
     span<uint8_t const, aes128_block_size> siv,
     span<uint8_t const> aad) -> bool
-{  // NOLINT(statusbar-block-statements) a long block that waits for a split
+{
     // Reject inputs that would overflow the CTR counter. RFC 5297 clears bits 31 and 63
     // of the IV before CTR mode, limiting the counter space to 2^31 blocks (not 2^32).
     if (ciphertext_to_plaintext.size() > (static_cast<uint64_t>(0x7FFFFFFF) * 16)) {
@@ -147,12 +159,7 @@ auto aes128_siv_decrypt(
     }
 
     // Split key: K1 for CMAC (S2V), K2 for CTR
-    Aes128Key k1, k2;
-    span_copy(k1.data, span<uint8_t const>(key.data).first<Aes128Key::LENGTH>());
-    span_copy(k2.data, span<uint8_t const>(key.data).last<Aes128Key::LENGTH>());
-
-    auto rk1 = aes128_expand_key_hw(k1);
-    auto rk2 = aes128_expand_key_hw(k2);
+    auto const rk = expand_siv_key(key);
 
     // CTR decrypt
     if (!ciphertext_to_plaintext.empty()) {
@@ -160,11 +167,11 @@ auto aes128_siv_decrypt(
         span_copy(Q, span<uint8_t const, aes_block_size>(siv));
         Q[8] &= 0x7F;   // clear bit 63
         Q[12] &= 0x7F;  // clear bit 31
-        aes_ctr_siv(rk2, Q, ciphertext_to_plaintext);
+        aes_ctr_siv(rk.ctr, Q, ciphertext_to_plaintext);
     }
 
     // Recompute SIV and verify
-    auto expected = s2v(rk1, aad, ciphertext_to_plaintext);
+    auto expected = s2v(rk.cmac, aad, ciphertext_to_plaintext);
     if (!span_compare_constant_time_16(expected, siv)) {
         internal::secure_zero(ciphertext_to_plaintext);
         return false;
