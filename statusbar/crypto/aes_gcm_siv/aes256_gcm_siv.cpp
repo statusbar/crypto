@@ -199,6 +199,15 @@ void aes_ctr(Aes256RoundKeys const& rk, std::array<uint8_t, aes_block_size> ctr,
     }
 }
 
+// RFC 8452 §6 length limits. AAD and text are each limited to 2^36 bytes
+// (2^32 blocks); the 32-bit CTR counter also caps the text, so a text that
+// would wrap the counter is over the limit too.
+auto exceeds_length_limits(size_t aad_size, size_t text_size) -> bool
+{
+    return (static_cast<uint64_t>(aad_size) > (static_cast<uint64_t>(1) << 36)) ||
+        (text_size > (static_cast<uint64_t>(0xFFFFFFFF) * 16));
+}
+
 }  // anonymous namespace
 
 //
@@ -214,13 +223,7 @@ auto aes256_gcm_siv_encrypt(
     span<uint8_t> plaintext_to_ciphertext,
     span<uint8_t const> aad) -> std::array<uint8_t, aes_gcm_siv_tag_size>
 {
-    // RFC 8452 §6: AAD and plaintext are each limited to 2^36 bytes.
-    if (static_cast<uint64_t>(aad.size()) > (static_cast<uint64_t>(1) << 36)) {
-        return {};
-    }
-    // Plaintext bound (2^36 bytes = 2^32 blocks); the 32-bit CTR counter also
-    // caps it, so reject anything that would wrap the counter.
-    if (plaintext_to_ciphertext.size() > (static_cast<uint64_t>(0xFFFFFFFF) * 16)) {
+    if (exceeds_length_limits(aad.size(), plaintext_to_ciphertext.size())) {
         return {};
     }
 
@@ -250,14 +253,8 @@ auto aes256_gcm_siv_decrypt(
     span<uint8_t> ciphertext_to_plaintext,
     span<uint8_t const, aes_gcm_siv_tag_size> tag,
     span<uint8_t const> aad) -> bool
-{  // NOLINT(statusbar-block-statements) a long block that waits for a split
-    // RFC 8452 §6: AAD and ciphertext are each limited to 2^36 bytes.
-    if (static_cast<uint64_t>(aad.size()) > (static_cast<uint64_t>(1) << 36)) {
-        return false;
-    }
-    // Ciphertext bound (2^36 bytes = 2^32 blocks); the 32-bit CTR counter also
-    // caps it, so reject anything that would wrap the counter.
-    if (ciphertext_to_plaintext.size() > (static_cast<uint64_t>(0xFFFFFFFF) * 16)) {
+{
+    if (exceeds_length_limits(aad.size(), ciphertext_to_plaintext.size())) {
         return false;
     }
 
