@@ -1208,11 +1208,9 @@ auto p256_encode_point_uncompressed(P256AffinePoint const& P) -> std::array<uint
 }
 
 auto p256_decode_point_uncompressed(span<uint8_t const, p256_uncompressed_point_size> encoded) -> std::optional<P256AffinePoint>
-{  // NOLINT(statusbar-block-statements) a long block that waits for a split
-    std::array<uint8_t, p256_field_element_size> x_bytes{};
-    std::array<uint8_t, p256_field_element_size> y_bytes{};
-    span_copy(x_bytes, encoded.template first<p256_field_element_size>());
-    span_copy(y_bytes, encoded.template last<p256_field_element_size>());
+{
+    auto const x_bytes = encoded.template first<p256_field_element_size>();
+    auto const y_bytes = encoded.template last<p256_field_element_size>();
 
     if ((!p256_coord_is_canonical(x_bytes)) || (!p256_coord_is_canonical(y_bytes))) {
         return std::nullopt;
