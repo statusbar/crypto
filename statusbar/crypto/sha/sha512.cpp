@@ -204,7 +204,7 @@ void sha512_update_sw(Sha512Context& ctx, span<uint8_t const> data)
     }
 
     // Process full 128-byte blocks directly from the input data.
-    while (offset + sha512_block_size <= data.size()) {
+    while ((offset + sha512_block_size) <= data.size()) {
         sha512_compress(ctx.state, data.subspan(offset).first<sha512_block_size>());
         offset += sha512_block_size;
     }

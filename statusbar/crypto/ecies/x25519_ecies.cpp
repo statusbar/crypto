@@ -98,7 +98,7 @@ auto x25519_ecies_encrypt(
 auto x25519_ecies_decrypt(X25519PrivateKey const& sk, span<uint8_t const> input, span<uint8_t> plaintext) -> span<uint8_t const>
 {  // NOLINT(statusbar-block-statements) IEEE 1363a-2004 11.3 steps in the standard's order, read against the text
     // Minimum size: V(32) + C(16, one block minimum) + T(32) = 80 bytes
-    if (input.size() < x25519_ecies_fixed_overhead + aes_block_size) {
+    if (input.size() < (x25519_ecies_fixed_overhead + aes_block_size)) {
         return {};
     }
 
@@ -108,7 +108,7 @@ auto x25519_ecies_decrypt(X25519PrivateKey const& sk, span<uint8_t const> input,
     if ((c_len % aes_block_size) != 0) {
         return {};  // C must be block-aligned
     }
-    if (x25519_ecies_ephemeral_key_size + c_len + x25519_ecies_mac_tag_size != input.size()) {
+    if ((x25519_ecies_ephemeral_key_size + c_len + x25519_ecies_mac_tag_size) != input.size()) {
         return {};  // Input size mismatch
     }
     auto C = input.subspan(x25519_ecies_ephemeral_key_size, c_len);

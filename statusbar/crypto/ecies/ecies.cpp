@@ -111,7 +111,7 @@ auto ecies_encrypt(
 auto ecies_decrypt(P256PrivateKey const& sk, span<uint8_t const> input, span<uint8_t> plaintext) -> span<uint8_t const>
 {  // NOLINT(statusbar-block-statements) IEEE 1363a-2004 11.3 steps in the standard's order, read against the text
     // Minimum size: V(33) + C(16, one block minimum) + T(32) = 81 bytes
-    if (input.size() < ecies_fixed_overhead + aes_block_size) {
+    if (input.size() < (ecies_fixed_overhead + aes_block_size)) {
         return {};
     }
 
@@ -123,7 +123,7 @@ auto ecies_decrypt(P256PrivateKey const& sk, span<uint8_t const> input, span<uin
         return {};  // C must be block-aligned
     }
     // Explicit bounds check: verify we can safely extract T from the input.
-    if (ecies_ephemeral_key_size + c_len + ecies_mac_tag_size != input.size()) {
+    if ((ecies_ephemeral_key_size + c_len + ecies_mac_tag_size) != input.size()) {
         return {};  // Input size mismatch (shouldn't happen after checks above, but be explicit)
     }
     auto C = input.subspan(ecies_ephemeral_key_size, c_len);

@@ -182,7 +182,7 @@ void sha256_ctx_update(Sha256Ctx& ctx, span<uint8_t const> data)
     }
 
     // Process full 64-byte blocks directly from the input data.
-    while (offset + sha256_block_size <= data.size()) {
+    while ((offset + sha256_block_size) <= data.size()) {
         sha256_compress(ctx.state, data.subspan(offset).first<sha256_block_size>());
         offset += sha256_block_size;
     }

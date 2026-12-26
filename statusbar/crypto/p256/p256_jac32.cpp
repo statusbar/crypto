@@ -27,7 +27,7 @@ namespace {
 auto from_hex32(char const* h) -> std::array<uint8_t, 32>
 {
     auto nyb = [](char c) -> uint8_t {
-        if (c >= '0' && c <= '9') {
+        if ((c >= '0') && (c <= '9')) {
             return static_cast<uint8_t>(c - '0');
         }
         return static_cast<uint8_t>((c | 0x20) - 'a' + 10);
@@ -413,7 +413,7 @@ auto p256x32_encode_point_uncompressed(P256AffinePoint32 const& P) -> std::array
 
 auto p256x32_decode_point_uncompressed(std::span<uint8_t const, 64> encoded) -> std::optional<P256AffinePoint32>
 {
-    if (!p256x32_coord_is_canonical(encoded.subspan<0, 32>()) || !p256x32_coord_is_canonical(encoded.subspan<32, 32>())) {
+    if ((!p256x32_coord_is_canonical(encoded.subspan<0, 32>())) || (!p256x32_coord_is_canonical(encoded.subspan<32, 32>()))) {
         return std::nullopt;
     }
     P256AffinePoint32 const p{

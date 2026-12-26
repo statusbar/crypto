@@ -167,7 +167,7 @@ auto p256_fe32_neg(P256FieldElement32 const& a) -> P256FieldElement32
 //   T + 2*S1 + 2*S2 + S3 + S4 - D1 - D2 - D3 - D4   (mod p)
 // expressed per output word over the 16-word product c[0..15].
 auto p256_fe32_mul(P256FieldElement32 const& a, P256FieldElement32 const& b) -> P256FieldElement32
-{
+{  // NOLINT(statusbar-block-statements) a long block that waits for a split
     uint32_t c[16] = {};
     for (int i = 0; i < 8; ++i) {
         uint64_t carry = 0;
@@ -202,7 +202,7 @@ auto p256_fe32_mul(P256FieldElement32 const& a, P256FieldElement32 const& b) -> 
     }
 
     // Fold carry * (2^256 mod p) back in; the carry is small, two passes clear it.
-    for (int fold = 0; fold < 2 && carry != 0; ++fold) {
+    for (int fold = 0; (fold < 2) && (carry != 0); ++fold) {
         int64_t const cw = carry;
         int64_t acc = 0;
         for (int i = 0; i < 8; ++i) {

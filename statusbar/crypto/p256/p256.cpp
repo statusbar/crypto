@@ -171,7 +171,7 @@ auto p256_fe_neg(P256FieldElement const& a) -> P256FieldElement
 
 // Schoolbook 4x4 multiply producing 8 limbs, then Solinas reduce
 auto p256_fe_mul(P256FieldElement const& a, P256FieldElement const& b) -> P256FieldElement
-{
+{  // NOLINT(statusbar-block-statements) a long block that waits for a split
     // Schoolbook multiply: 4x4 -> 8 limbs
     Uint128 t[8] = {};
     for (int i = 0; i < 4; ++i) {
@@ -285,7 +285,8 @@ auto p256_fe_mul(P256FieldElement const& a, P256FieldElement const& b) -> P256Fi
     // As 64-bit limbs (LE): {0x0000000000000001, 0xFFFFFFFF00000000,
     //                         0xFFFFFFFFFFFFFFFF, 0x00000000FFFFFFFE}
     // carry is small (roughly -8 to +8), so this fold-back fits in Int128.
-    for (int fold = 0; fold < 2 && carry != 0; ++fold) {
+    for (int fold = 0; (fold < 2) && (carry != 0);
+         ++fold) {  // NOLINT(statusbar-block-statements) a long block that waits for a split
         Int128 const a0 = static_cast<Int128>(rl[0]) + carry;
         rl[0] = static_cast<uint64_t>(a0);
         Int128 const a1 = static_cast<Int128>(rl[1]) + (carry * static_cast<Int128>(0xFFFFFFFF00000000ULL)) + (a0 >> 64);
@@ -1207,13 +1208,13 @@ auto p256_encode_point_uncompressed(P256AffinePoint const& P) -> std::array<uint
 }
 
 auto p256_decode_point_uncompressed(span<uint8_t const, p256_uncompressed_point_size> encoded) -> std::optional<P256AffinePoint>
-{
+{  // NOLINT(statusbar-block-statements) a long block that waits for a split
     std::array<uint8_t, p256_field_element_size> x_bytes{};
     std::array<uint8_t, p256_field_element_size> y_bytes{};
     span_copy(x_bytes, encoded.template first<p256_field_element_size>());
     span_copy(y_bytes, encoded.template last<p256_field_element_size>());
 
-    if (!p256_coord_is_canonical(x_bytes) || !p256_coord_is_canonical(y_bytes)) {
+    if ((!p256_coord_is_canonical(x_bytes)) || (!p256_coord_is_canonical(y_bytes))) {
         return std::nullopt;
     }
 

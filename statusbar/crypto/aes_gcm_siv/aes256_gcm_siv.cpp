@@ -220,7 +220,7 @@ auto aes256_gcm_siv_encrypt(
     }
     // Plaintext bound (2^36 bytes = 2^32 blocks); the 32-bit CTR counter also
     // caps it, so reject anything that would wrap the counter.
-    if (plaintext_to_ciphertext.size() > static_cast<uint64_t>(0xFFFFFFFF) * 16) {
+    if (plaintext_to_ciphertext.size() > (static_cast<uint64_t>(0xFFFFFFFF) * 16)) {
         return {};
     }
 
@@ -250,14 +250,14 @@ auto aes256_gcm_siv_decrypt(
     span<uint8_t> ciphertext_to_plaintext,
     span<uint8_t const, aes_gcm_siv_tag_size> tag,
     span<uint8_t const> aad) -> bool
-{
+{  // NOLINT(statusbar-block-statements) a long block that waits for a split
     // RFC 8452 §6: AAD and ciphertext are each limited to 2^36 bytes.
     if (static_cast<uint64_t>(aad.size()) > (static_cast<uint64_t>(1) << 36)) {
         return false;
     }
     // Ciphertext bound (2^36 bytes = 2^32 blocks); the 32-bit CTR counter also
     // caps it, so reject anything that would wrap the counter.
-    if (ciphertext_to_plaintext.size() > static_cast<uint64_t>(0xFFFFFFFF) * 16) {
+    if (ciphertext_to_plaintext.size() > (static_cast<uint64_t>(0xFFFFFFFF) * 16)) {
         return false;
     }
 

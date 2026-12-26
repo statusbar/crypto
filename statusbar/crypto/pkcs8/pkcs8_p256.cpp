@@ -44,7 +44,7 @@ auto spki_export_p256(P256PublicKey const& pk) -> std::array<uint8_t, spki_p256_
 //
 
 auto spki_import_p256(span<uint8_t const> der) -> std::optional<P256PublicKey>
-{
+{  // NOLINT(statusbar-block-statements) a long block that waits for a split
     if (der.size() < spki_p256_der_size) {
         return std::nullopt;
     }
@@ -52,18 +52,18 @@ auto spki_import_p256(span<uint8_t const> der) -> std::optional<P256PublicKey>
     size_t pos = 0;
 
     // Outer SEQUENCE
-    if (pos >= der.size() || der[pos] != 0x30) {
+    if ((pos >= der.size()) || (der[pos] != 0x30)) {
         return std::nullopt;
     }
     ++pos;
     auto seq_len = der_read_length(der, pos);
     // The outer SEQUENCE must span the entire buffer exactly — no trailing data.
-    if (seq_len == SIZE_MAX || pos + seq_len != der.size()) {
+    if ((seq_len == SIZE_MAX) || ((pos + seq_len) != der.size())) {
         return std::nullopt;
     }
 
     // AlgorithmIdentifier (21 bytes exact match)
-    if (pos + sizeof(p256_algorithm_id) > der.size()) {
+    if ((pos + sizeof(p256_algorithm_id)) > der.size()) {
         return std::nullopt;
     }
     if (!span_compare(der.subspan(pos, sizeof(p256_algorithm_id)), p256_algorithm_id)) {
@@ -72,27 +72,27 @@ auto spki_import_p256(span<uint8_t const> der) -> std::optional<P256PublicKey>
     pos += sizeof(p256_algorithm_id);
 
     // BIT STRING
-    if (pos >= der.size() || der[pos] != 0x03) {
+    if ((pos >= der.size()) || (der[pos] != 0x03)) {
         return std::nullopt;
     }
     ++pos;
     auto bs_len = der_read_length(der, pos);
     auto is_invalid_bitstring_length = [](size_t len, size_t min_len, size_t pos, size_t data_size) -> bool {
-        return len == SIZE_MAX || len < min_len || pos + len > data_size;
+        return (len == SIZE_MAX) || (len < min_len) || ((pos + len) > data_size);
     };
     if (is_invalid_bitstring_length(bs_len, 66, pos, der.size())) {
         return std::nullopt;
     }
 
     // Unused bits = 0, uncompressed point marker = 0x04
-    if (pos + 2 > der.size() || der[pos] != 0x00 || der[pos + 1] != 0x04) {
+    if (((pos + 2) > der.size()) || (der[pos] != 0x00) || (der[pos + 1] != 0x04)) {
         return std::nullopt;
     }
     pos += 2;
 
     // Extract x || y (64 bytes) — the point is the final element, ending
     // exactly at the buffer end (rejects trailing data inside the SEQUENCE).
-    if (pos + 64 != der.size()) {
+    if ((pos + 64) != der.size()) {
         return std::nullopt;
     }
 
@@ -101,7 +101,7 @@ auto spki_import_p256(span<uint8_t const> der) -> std::optional<P256PublicKey>
 
     // Validate point is on curve
     auto point = p256_decode_point_uncompressed(pk.data);
-    if (!point || !p256_point_on_curve(*point)) {
+    if ((!point) || (!p256_point_on_curve(*point))) {
         return std::nullopt;
     }
 
@@ -125,7 +125,7 @@ auto pkcs8_export_p256(P256PrivateKey const& sk) -> std::array<uint8_t, pkcs8_p2
 //
 
 auto pkcs8_import_p256(span<uint8_t const> der) -> std::optional<P256PrivateKey>
-{
+{  // NOLINT(statusbar-block-statements) a long block that waits for a split
     if (der.size() < pkcs8_p256_der_size) {
         return std::nullopt;
     }
@@ -133,24 +133,24 @@ auto pkcs8_import_p256(span<uint8_t const> der) -> std::optional<P256PrivateKey>
     size_t pos = 0;
 
     // Outer SEQUENCE
-    if (pos >= der.size() || der[pos] != 0x30) {
+    if ((pos >= der.size()) || (der[pos] != 0x30)) {
         return std::nullopt;
     }
     ++pos;
     auto outer_len = der_read_length(der, pos);
     // The outer SEQUENCE must span the entire buffer exactly — no trailing data.
-    if (outer_len == SIZE_MAX || pos + outer_len != der.size()) {
+    if ((outer_len == SIZE_MAX) || ((pos + outer_len) != der.size())) {
         return std::nullopt;
     }
 
     // Version INTEGER (accept 0 or 1)
-    if (pos + 3 > der.size() || der[pos] != 0x02 || der[pos + 1] != 0x01 || der[pos + 2] > 0x01) {
+    if (((pos + 3) > der.size()) || (der[pos] != 0x02) || (der[pos + 1] != 0x01) || (der[pos + 2] > 0x01)) {
         return std::nullopt;
     }
     pos += 3;
 
     // AlgorithmIdentifier (21 bytes exact match)
-    if (pos + sizeof(p256_algorithm_id) > der.size()) {
+    if ((pos + sizeof(p256_algorithm_id)) > der.size()) {
         return std::nullopt;
     }
     if (!span_compare(der.subspan(pos, sizeof(p256_algorithm_id)), p256_algorithm_id)) {
@@ -159,38 +159,38 @@ auto pkcs8_import_p256(span<uint8_t const> der) -> std::optional<P256PrivateKey>
     pos += sizeof(p256_algorithm_id);
 
     // OCTET STRING (wrapping ECPrivateKey)
-    if (pos >= der.size() || der[pos] != 0x04) {
+    if ((pos >= der.size()) || (der[pos] != 0x04)) {
         return std::nullopt;
     }
     ++pos;
     auto octet_len = der_read_length(der, pos);
-    if (octet_len == SIZE_MAX || pos + octet_len > der.size()) {
+    if ((octet_len == SIZE_MAX) || ((pos + octet_len) > der.size())) {
         return std::nullopt;
     }
 
     // ECPrivateKey SEQUENCE
-    if (pos >= der.size() || der[pos] != 0x30) {
+    if ((pos >= der.size()) || (der[pos] != 0x30)) {
         return std::nullopt;
     }
     ++pos;
     auto ec_len = der_read_length(der, pos);
-    if (ec_len == SIZE_MAX || pos + ec_len > der.size()) {
+    if ((ec_len == SIZE_MAX) || ((pos + ec_len) > der.size())) {
         return std::nullopt;
     }
 
     // ECPrivateKey version (must be 1)
-    if (pos + 3 > der.size() || der[pos] != 0x02 || der[pos + 1] != 0x01 || der[pos + 2] != 0x01) {
+    if (((pos + 3) > der.size()) || (der[pos] != 0x02) || (der[pos + 1] != 0x01) || (der[pos + 2] != 0x01)) {
         return std::nullopt;
     }
     pos += 3;
 
     // OCTET STRING (private scalar)
-    if (pos >= der.size() || der[pos] != 0x04) {
+    if ((pos >= der.size()) || (der[pos] != 0x04)) {
         return std::nullopt;
     }
     ++pos;
     auto scalar_len = der_read_length(der, pos);
-    if (scalar_len == SIZE_MAX || pos + scalar_len > der.size()) {
+    if ((scalar_len == SIZE_MAX) || ((pos + scalar_len) > der.size())) {
         return std::nullopt;
     }
 
@@ -201,7 +201,7 @@ auto pkcs8_import_p256(span<uint8_t const> der) -> std::optional<P256PrivateKey>
     } else if (scalar_len == 31) {
         // Left-pad with zero
         span_copy(span(scalar).subspan(1, 31), der.subspan(pos, 31));
-    } else if (scalar_len == 33 && der[pos] == 0x00) {
+    } else if ((scalar_len == 33) && (der[pos] == 0x00)) {
         // Strip leading zero pad
         span_copy(scalar, der.subspan(pos + 1, 32));
     } else {

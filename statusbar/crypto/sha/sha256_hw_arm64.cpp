@@ -210,7 +210,7 @@ void sha256_hw_update(Sha256HwCtx& ctx, span<uint8_t const> data)
         }
     }
 
-    while (offset + sha256_block_size <= data.size()) {
+    while ((offset + sha256_block_size) <= data.size()) {
         sha256_compress_hw(ctx.state, data.subspan(offset).first<sha256_block_size>());
         offset += sha256_block_size;
     }

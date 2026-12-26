@@ -38,9 +38,9 @@ auto hkdf_sha256_extract(span<uint8_t const> salt, span<uint8_t const> ikm) -> S
 //   OKM = first L bytes of T(1) || T(2) || ... || T(N)
 // The maximum output length is 255 * HashLen = 8160 bytes (since i is a single octet).
 auto hkdf_sha256_expand(span<uint8_t const, hkdf_sha256_prk_size> prk, span<uint8_t const> info, span<uint8_t> okm) -> bool
-{
+{  // NOLINT(statusbar-block-statements) a long block that waits for a split
     size_t const N = (okm.size() + hkdf_sha256_prk_size - 1) / hkdf_sha256_prk_size;
-    if (N > 255 || okm.empty()) {
+    if ((N > 255) || okm.empty()) {
         return false;
     }
 

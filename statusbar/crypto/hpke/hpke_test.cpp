@@ -87,12 +87,12 @@ struct X25519T
 
 auto has_psk(Vector const& v) -> bool
 {
-    return v.mode == 1 || v.mode == 3;
+    return (v.mode == 1) || (v.mode == 3);
 }
 
 auto has_sender_key(Vector const& v) -> bool
 {
-    return v.mode == 2 || v.mode == 3;
+    return (v.mode == 2) || (v.mode == 3);
 }
 
 // The vector's SetupXS with the public inputs read from it.
@@ -140,7 +140,7 @@ auto setup_r(Vector const& v) -> std::optional<HpkeContext>
 auto context_matches(HpkeContext const& ctx, Vector const& v) -> bool
 {
     auto const key = from_hex(v.key);
-    bool ok = key.size() == hpke_aead_key_size(ctx.aead) && static_cast<uint16_t>(ctx.kem) == v.kem_id;
+    bool ok = (key.size() == hpke_aead_key_size(ctx.aead)) && (static_cast<uint16_t>(ctx.kem) == v.kem_id);
     ok = ok && span_compare(std::span<uint8_t const>(ctx.key).first(key.size()), std::span<uint8_t const>(key));
     ok = ok && span_compare(std::span<uint8_t const>(ctx.base_nonce), std::span<uint8_t const>(from_hex(v.base_nonce)));
     return ok && span_compare(std::span<uint8_t const>(ctx.exporter_secret), std::span<uint8_t const>(from_hex(v.exporter_secret)));
@@ -160,7 +160,7 @@ template <class K>
 auto key_pairs_match(Vector const& v) -> bool
 {
     bool ok = key_pair_matches<K>(v.ikmE, v.skEm, v.pkEm) && key_pair_matches<K>(v.ikmR, v.skRm, v.pkRm);
-    return ok && (!has_sender_key(v) || key_pair_matches<K>(v.ikmS, v.skSm, v.pkSm));
+    return ok && ((!has_sender_key(v)) || key_pair_matches<K>(v.ikmS, v.skSm, v.pkSm));
 }
 
 auto seal_and_open_match(HpkeContext& sender, HpkeContext& recipient, Encryption const& e) -> bool
@@ -171,10 +171,10 @@ auto seal_and_open_match(HpkeContext& sender, HpkeContext& recipient, Encryption
     auto expected = from_hex(e.ct);
     std::vector<uint8_t> const expected_tag(expected.end() - static_cast<std::ptrdiff_t>(hpke_tag_size), expected.end());
     expected.resize(expected.size() - hpke_tag_size);
-    bool ok = tag.has_value() && buffer == expected &&
+    bool ok = tag.has_value() && (buffer == expected) &&
         span_compare(std::span<uint8_t const>(*tag), std::span<uint8_t const>(expected_tag));
-    ok = ok && hpke_open(recipient, aad, buffer, *tag) && buffer == from_hex(e.pt);
-    return ok && sender.seq == e.seq + 1 && recipient.seq == e.seq + 1;
+    ok = ok && hpke_open(recipient, aad, buffer, *tag) && (buffer == from_hex(e.pt));
+    return ok && (sender.seq == (e.seq + 1)) && (recipient.seq == (e.seq + 1));
 }
 
 // Seal at e.seq reproduces e.ct (ciphertext || tag) and Open at e.seq recovers e.pt.
@@ -183,7 +183,7 @@ auto encryption_matches(Vector const& v, Encryption const& e) -> bool
 {
     auto sender = setup_s<K>(v);
     auto recipient = setup_r<K>(v);
-    if (!sender || !recipient) {
+    if ((!sender) || (!recipient)) {
         return false;
     }
     sender->context.seq = e.seq;
@@ -194,7 +194,7 @@ auto encryption_matches(Vector const& v, Encryption const& e) -> bool
 auto export_matches(HpkeContext const& ctx, Export const& x) -> bool
 {
     std::vector<uint8_t> out(x.length);
-    return hpke_export(ctx, from_hex(x.exporter_context), out) && out == from_hex(x.exported_value);
+    return hpke_export(ctx, from_hex(x.exporter_context), out) && (out == from_hex(x.exported_value));
 }
 
 // One vector's five checks for the KEM K; the TESTs below pick K by the vector's kem_id.
@@ -380,7 +380,7 @@ TEST(hpke, x25519_round_trip_and_small_order_enc)
     auto sender = hpke_setup_base_s(HpkeAead::aes256_gcm, sk_r.public_key, fixed_aad, fixed_ikm_e);
     auto recipient = hpke_setup_base_r(HpkeAead::aes256_gcm, sender->enc, sk_r, fixed_aad);
     EXPECT_TRUE(sender.has_value() && recipient.has_value());
-    EXPECT_TRUE(sender->context.kem == HpkeKem::x25519 && recipient->kem == HpkeKem::x25519);
+    EXPECT_TRUE((sender->context.kem == HpkeKem::x25519) && (recipient->kem == HpkeKem::x25519));
     EXPECT_TRUE(span_compare(std::span<uint8_t const>(sender->enc), std::span<uint8_t const>(sender->context.key)) == false);
 
     std::vector<uint8_t> buffer{0x10, 0x11, 0x12};
@@ -408,7 +408,7 @@ TEST(hpke, the_two_kems_do_not_mix)
     auto const x25519 = hpke_x25519_derive_key_pair(fixed_psk).value();
     auto a = hpke_setup_base_s(HpkeAead::aes256_gcm, p256.public_key, {}, fixed_ikm_e);
     auto b = hpke_setup_base_s(HpkeAead::aes256_gcm, x25519.public_key, {}, fixed_ikm_e);
-    EXPECT_TRUE(a->context.kem == HpkeKem::p256 && b->context.kem == HpkeKem::x25519);
+    EXPECT_TRUE((a->context.kem == HpkeKem::p256) && (b->context.kem == HpkeKem::x25519));
     EXPECT_FALSE(span_compare(std::span<uint8_t const>(a->context.key), std::span<uint8_t const>(b->context.key)));
     EXPECT_EQ(hpke_kem_public_key_size(HpkeKem::p256), size_t{65});
     EXPECT_EQ(hpke_kem_public_key_size(HpkeKem::x25519), size_t{32});

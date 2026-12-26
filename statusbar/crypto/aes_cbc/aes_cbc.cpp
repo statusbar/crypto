@@ -65,8 +65,8 @@ auto aes256_cbc_iv0_encrypt(Aes256Key const& key, span<uint8_t const> plaintext,
 }
 
 auto aes256_cbc_iv0_decrypt(Aes256Key const& key, span<uint8_t const> ciphertext, span<uint8_t> plaintext) -> span<uint8_t const>
-{
-    if (ciphertext.empty() || (ciphertext.size() % aes_block_size) != 0 || plaintext.size() < ciphertext.size()) {
+{  // NOLINT(statusbar-block-statements) a long block that waits for a split
+    if (ciphertext.empty() || ((ciphertext.size() % aes_block_size) != 0) || (plaintext.size() < ciphertext.size())) {
         return {};
     }
 

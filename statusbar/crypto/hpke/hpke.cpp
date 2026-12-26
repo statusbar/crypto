@@ -47,7 +47,7 @@ constexpr size_t suite_id_size = 10;   // "HPKE" || kem_id || kdf_id || aead_id;
 constexpr size_t max_label_size = 13;  // "shared_secret"
 // LabeledExpand info is I2OSP(L, 2) || "HPKE-v1" || suite_id || label || info; an
 // exporter_context plus the "sec" labelling must fit the HKDF module's info buffer.
-static_assert(hpke_max_exporter_context_size + 2 + version_label.size() + suite_id_size + 3 <= hkdf_sha256_max_info_size);
+static_assert((hpke_max_exporter_context_size + 2 + version_label.size() + suite_id_size + 3) <= hkdf_sha256_max_info_size);
 
 void put_u16(span<uint8_t, 2> out, uint16_t const value)
 {
@@ -109,7 +109,7 @@ auto labeled_extract(span<uint8_t const> suite_id, span<uint8_t const> salt, std
 auto labeled_expand(
     span<uint8_t const> suite_id, Prk const& prk, std::string_view label, span<uint8_t const> info, span<uint8_t> out) -> bool
 {
-    if (2 + version_label.size() + suite_id.size() + label.size() + info.size() > hkdf_sha256_max_info_size) {
+    if ((2 + version_label.size() + suite_id.size() + label.size() + info.size()) > hkdf_sha256_max_info_size) {
         return false;
     }
     Bytes<hkdf_sha256_max_info_size> labeled{};
@@ -255,11 +255,11 @@ auto decap(span<uint8_t const, Kem::npk> enc, typename Kem::PrivateKey const& sk
 auto psk_inputs_are_valid(HpkeMode const mode, span<uint8_t const> psk, span<uint8_t const> psk_id) -> bool
 {
     bool const got_psk = !psk.empty();
-    bool const psk_mode = mode == HpkeMode::psk || mode == HpkeMode::auth_psk;
-    if (got_psk != !psk_id.empty() || got_psk != psk_mode) {
+    bool const psk_mode = (mode == HpkeMode::psk) || (mode == HpkeMode::auth_psk);
+    if ((got_psk != (!psk_id.empty())) || (got_psk != psk_mode)) {
         return false;
     }
-    return !got_psk || psk.size() >= hpke_min_psk_size;
+    return (!got_psk) || (psk.size() >= hpke_min_psk_size);
 }
 
 // key_schedule_context = mode || psk_id_hash || info_hash (5.1)
@@ -294,7 +294,7 @@ auto key_schedule(
     span<uint8_t const> psk,
     span<uint8_t const> psk_id) -> std::optional<HpkeContext>
 {
-    if (!shared_secret || !psk_inputs_are_valid(mode, psk, psk_id)) {
+    if ((!shared_secret) || (!psk_inputs_are_valid(mode, psk, psk_id))) {
         return std::nullopt;
     }
     auto const suite = hpke_suite_id(kem, aead);
@@ -416,7 +416,7 @@ auto hpke_p256_serialize_public_key(P256PublicKey const& pk) -> std::array<uint8
 
 auto hpke_p256_deserialize_public_key(span<uint8_t const, hpke_p256_public_key_size> encoded) -> std::optional<P256PublicKey>
 {
-    if (encoded[0] != 0x04 || !p256_decode_point_uncompressed(encoded.last<P256PublicKey::LENGTH>())) {
+    if ((encoded[0] != 0x04) || (!p256_decode_point_uncompressed(encoded.last<P256PublicKey::LENGTH>()))) {
         return std::nullopt;
     }
     P256PublicKey pk{};
@@ -455,7 +455,7 @@ auto hpke_seal(HpkeContext& context, span<uint8_t const> aad, span<uint8_t> plai
 {
     // 5.2 MessageLimitReached: seq must stay below 2^(8 * Nn) - 1; a 64-bit seq wraps far
     // sooner, so refuse the last representable value instead.
-    if (context.seq == UINT64_MAX || plaintext_to_ciphertext.size() > aes_gcm_max_plaintext_size) {
+    if ((context.seq == UINT64_MAX) || (plaintext_to_ciphertext.size() > aes_gcm_max_plaintext_size)) {
         return std::nullopt;
     }
     auto const tag = aead_seal(context, compute_nonce(context), plaintext_to_ciphertext, aad);
@@ -467,7 +467,7 @@ auto hpke_open(
     HpkeContext& context, span<uint8_t const> aad, span<uint8_t> ciphertext_to_plaintext, span<uint8_t const, hpke_tag_size> tag)
     -> bool
 {
-    if (context.seq == UINT64_MAX || !aead_open(context, compute_nonce(context), ciphertext_to_plaintext, tag, aad)) {
+    if ((context.seq == UINT64_MAX) || (!aead_open(context, compute_nonce(context), ciphertext_to_plaintext, tag, aad))) {
         return false;
     }
     ++context.seq;
@@ -476,7 +476,7 @@ auto hpke_open(
 
 auto hpke_export(HpkeContext const& context, span<uint8_t const> exporter_context, span<uint8_t> out) -> bool
 {
-    if (out.empty() || out.size() > hpke_max_export_size || exporter_context.size() > hpke_max_exporter_context_size) {
+    if (out.empty() || (out.size() > hpke_max_export_size) || (exporter_context.size() > hpke_max_exporter_context_size)) {
         return false;
     }
     return labeled_expand(hpke_suite_id(context.kem, context.aead), context.exporter_secret, "sec", exporter_context, out);

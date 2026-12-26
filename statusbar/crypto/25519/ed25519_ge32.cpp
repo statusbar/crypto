@@ -198,7 +198,7 @@ auto ge32_scalar_mult_base(std::span<uint8_t const, 32> scalar) -> GeP3x32
 
     auto get_nibble = [&](int i) -> uint8_t {
         int const byte_idx = i / 2;
-        if (i % 2 == 0) {
+        if ((i % 2) == 0) {
             return scalar[static_cast<size_t>(byte_idx)] & 0x0F;
         }
         return (scalar[static_cast<size_t>(byte_idx)] >> 4) & 0x0F;

@@ -65,7 +65,7 @@ auto encrypt_matches(Decoded const& d, Key const& key, Encrypt encrypt) -> bool
 {
     auto buffer = d.msg;
     auto const tag = encrypt(key, d.nonce, std::span<uint8_t>(buffer), std::span<uint8_t const>(d.aad));
-    return buffer == d.ct && tag == d.tag;
+    return (buffer == d.ct) && (tag == d.tag);
 }
 
 /// decrypt(key, nonce, buffer, tag, aad) -> bool gives the vector's verdict, with the
@@ -75,7 +75,7 @@ auto decrypt_matches(Decoded const& d, Key const& key, Decrypt decrypt, bool con
 {
     auto buffer = d.ct;
     bool const accepted = decrypt(key, d.nonce, std::span<uint8_t>(buffer), d.tag, std::span<uint8_t const>(d.aad));
-    return accepted == valid && (accepted ? buffer == d.msg : buffer == std::vector<uint8_t>(d.ct.size(), 0));
+    return (accepted == valid) && (accepted ? buffer == d.msg : buffer == std::vector<uint8_t>(d.ct.size(), 0));
 }
 
 /// One Wycheproof vector against an AEAD, @p Key constructed from the key bytes.
@@ -86,7 +86,7 @@ auto check_vector(wycheproof::AeadVector const& v, Encrypt encrypt, Decrypt decr
     auto const d = decode(v);
     Key key{};
     internal::span_copy(key.data, std::span<uint8_t const>(d.key));
-    return (!v.valid || encrypt_matches(d, key, encrypt)) && decrypt_matches(d, key, decrypt, v.valid);
+    return ((!v.valid) || encrypt_matches(d, key, encrypt)) && decrypt_matches(d, key, decrypt, v.valid);
 }
 
 /// Every vector of @p vectors; prints the ones that disagree and returns how many did.

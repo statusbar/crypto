@@ -62,9 +62,9 @@ TEST(pkcs8, p256_spki_roundtrip)
     EXPECT_TRUE(der.size() == 91);
 
     // Verify DER prefix
-    EXPECT_TRUE(der[0] == 0x30 && der[1] == 0x59);
-    EXPECT_TRUE(der[2] == 0x30 && der[3] == 0x13);
-    EXPECT_TRUE(der[23] == 0x03 && der[24] == 0x42);
+    EXPECT_TRUE((der[0] == 0x30) && (der[1] == 0x59));
+    EXPECT_TRUE((der[2] == 0x30) && (der[3] == 0x13));
+    EXPECT_TRUE((der[23] == 0x03) && (der[24] == 0x42));
     EXPECT_TRUE(der[25] == 0x00);
     EXPECT_TRUE(der[26] == 0x04);
 
@@ -90,8 +90,8 @@ TEST(pkcs8, p256_pkcs8_roundtrip)
     EXPECT_TRUE(der.size() == 67);
 
     // Verify DER prefix
-    EXPECT_TRUE(der[0] == 0x30 && der[1] == 0x41);
-    EXPECT_TRUE(der[2] == 0x02 && der[3] == 0x01 && der[4] == 0x00);
+    EXPECT_TRUE((der[0] == 0x30) && (der[1] == 0x41));
+    EXPECT_TRUE((der[2] == 0x02) && (der[3] == 0x01) && (der[4] == 0x00));
 
     // Import
     auto sk_imported = pkcs8_import_p256(der);
@@ -242,9 +242,9 @@ TEST(pkcs8, ed25519_spki_roundtrip)
     EXPECT_TRUE(der.size() == 44);
 
     // Verify DER prefix
-    EXPECT_TRUE(der[0] == 0x30 && der[1] == 0x2A);
-    EXPECT_TRUE(der[2] == 0x30 && der[3] == 0x05);
-    EXPECT_TRUE(der[9] == 0x03 && der[10] == 0x21);
+    EXPECT_TRUE((der[0] == 0x30) && (der[1] == 0x2A));
+    EXPECT_TRUE((der[2] == 0x30) && (der[3] == 0x05));
+    EXPECT_TRUE((der[9] == 0x03) && (der[10] == 0x21));
     EXPECT_TRUE(der[11] == 0x00);
 
     // Import
@@ -269,8 +269,8 @@ TEST(pkcs8, ed25519_pkcs8_roundtrip)
     EXPECT_TRUE(der.size() == 48);
 
     // Verify DER prefix
-    EXPECT_TRUE(der[0] == 0x30 && der[1] == 0x2E);
-    EXPECT_TRUE(der[2] == 0x02 && der[3] == 0x01 && der[4] == 0x00);
+    EXPECT_TRUE((der[0] == 0x30) && (der[1] == 0x2E));
+    EXPECT_TRUE((der[2] == 0x02) && (der[3] == 0x01) && (der[4] == 0x00));
 
     // Verify seed is embedded at offset 16
     EXPECT_TRUE(span_compare(span(der).subspan(16, 32), seed));

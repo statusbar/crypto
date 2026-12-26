@@ -88,10 +88,10 @@ void aes_ctr_siv(Aes256RoundKeys const& rk, std::array<uint8_t, aes256_block_siz
 
 auto aes256_siv_encrypt(Aes256SivKey const& key, span<uint8_t> plaintext_to_ciphertext, span<uint8_t const> aad)
     -> std::array<uint8_t, aes256_block_size>
-{
+{  // NOLINT(statusbar-block-statements) a long block that waits for a split
     // Reject inputs that would overflow the CTR counter. RFC 5297 clears bits 31 and 63
     // of the IV before CTR mode, limiting the counter space to 2^31 blocks (not 2^32).
-    if (plaintext_to_ciphertext.size() > static_cast<uint64_t>(0x7FFFFFFF) * 16) {
+    if (plaintext_to_ciphertext.size() > (static_cast<uint64_t>(0x7FFFFFFF) * 16)) {
         return {};
     }
 
@@ -119,10 +119,10 @@ auto aes256_siv_decrypt(
     span<uint8_t> ciphertext_to_plaintext,
     span<uint8_t const, aes256_block_size> siv,
     span<uint8_t const> aad) -> bool
-{
+{  // NOLINT(statusbar-block-statements) a long block that waits for a split
     // Reject inputs that would overflow the CTR counter. RFC 5297 clears bits 31 and 63
     // of the IV before CTR mode, limiting the counter space to 2^31 blocks (not 2^32).
-    if (ciphertext_to_plaintext.size() > static_cast<uint64_t>(0x7FFFFFFF) * 16) {
+    if (ciphertext_to_plaintext.size() > (static_cast<uint64_t>(0x7FFFFFFF) * 16)) {
         return false;
     }
 

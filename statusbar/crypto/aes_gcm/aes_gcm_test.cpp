@@ -57,7 +57,7 @@ auto round_trips(Key const& key, Encrypt encrypt, Decrypt decrypt) -> bool
         auto const tag = encrypt(key, nonce, std::span<uint8_t>(buffer), std::span<uint8_t const>(aad));
         bool const same = (buffer == plaintext);
         bool const ok = decrypt(key, nonce, std::span<uint8_t>(buffer), tag, std::span<uint8_t const>(aad));
-        if ((n > 0 && same) || !ok || buffer != plaintext) {
+        if (((n > 0) && same) || (!ok) || (buffer != plaintext)) {
             return false;
         }
     }

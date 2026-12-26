@@ -80,7 +80,7 @@ auto aes256_expand_key_sw(Aes256Key const& key) -> Aes256RoundKeys
     for (size_t i = 8; i < 60; ++i) {
         auto temp = wv.get(i - 1);
 
-        if (i % 8 == 0) {
+        if ((i % 8) == 0) {
             // RotWord + SubWord + Rcon
             auto const sw = aes_ct_sub_word({temp[1], temp[2], temp[3], temp[0]});
             temp = {
@@ -89,7 +89,7 @@ auto aes256_expand_key_sw(Aes256Key const& key) -> Aes256RoundKeys
                 sw[2],
                 sw[3],
             };
-        } else if (i % 8 == 4) {
+        } else if ((i % 8) == 4) {
             // SubWord only (AES-256 specific)
             temp = aes_ct_sub_word(temp);
         }

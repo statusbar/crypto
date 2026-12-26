@@ -97,7 +97,7 @@ TEST(aes_cbc, wrong_key)
     // Wrong key should produce invalid padding -> return empty span
     EXPECT_TRUE(
         dec_result.empty() ||
-        !span_compare(dec_result.first(std::min(dec_result.size(), size_t(11))), span<uint8_t const>(plaintext, 11)));
+        (!span_compare(dec_result.first(std::min(dec_result.size(), size_t(11))), span<uint8_t const>(plaintext, 11))));
 }
 
 TEST(aes_cbc, invalid_ciphertext)

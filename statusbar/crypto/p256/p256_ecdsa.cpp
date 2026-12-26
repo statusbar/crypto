@@ -240,13 +240,13 @@ static auto decode_signature_scalars(P256EcdsaSignature const& signature, P256Sc
     // Check r < n and s < n against the group order itself: from_bytes does not
     // reduce, and a to-bytes round trip of an unreduced value never differs, so
     // without this a congruent s + n would verify like s.
-    if (!p256_scalar_bytes_below_order(r_bytes) || !p256_scalar_bytes_below_order(s_bytes)) {
+    if ((!p256_scalar_bytes_below_order(r_bytes)) || (!p256_scalar_bytes_below_order(s_bytes))) {
         return false;
     }
 
     r = p256_sc_from_bytes(r_bytes);
     s = p256_sc_from_bytes(s_bytes);
-    return !p256_sc_is_zero(r) && !p256_sc_is_zero(s);
+    return (!p256_sc_is_zero(r)) && (!p256_sc_is_zero(s));
 }
 
 // Step 7: v = R.x mod n
@@ -296,7 +296,7 @@ auto p256_ecdsa_verify(P256PublicKey const& pk, span<uint8_t const> message, P25
 
     // Step 5: Decode public key
     auto Q_opt = p256_decode_point_uncompressed(pk.data);
-    if (!Q_opt || !p256_point_on_curve(*Q_opt)) {
+    if ((!Q_opt) || (!p256_point_on_curve(*Q_opt))) {
         return false;
     }
 

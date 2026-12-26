@@ -34,7 +34,7 @@ inline constexpr size_t polyval_block_size = 16;
 /// @return true if input size is a multiple of polyval_block_size (16 bytes).
 inline auto polyval_can_update(std::span<uint8_t const> input) -> bool
 {
-    return input.size() % polyval_block_size == 0;
+    return (input.size() % polyval_block_size) == 0;
 }
 
 /// @brief POLYVAL hash key (128-bit), derived per-message during the AES-GCM-SIV key schedule.

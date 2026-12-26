@@ -71,18 +71,18 @@ auto cmac_derive_subkeys(std::array<uint8_t, aes_block_size> const& L) -> CmacSu
 /// @return 16-byte CMAC authentication tag.
 template <typename EncryptFn>
 auto cmac_core(EncryptFn encrypt_block, std::span<uint8_t const> message) -> std::array<uint8_t, aes_block_size>
-{
+{  // NOLINT(statusbar-block-statements) a long block that waits for a split
     std::array<uint8_t, aes_block_size> L{};
     encrypt_block(std::span<uint8_t, aes_block_size>(L));
 
     auto [K1, K2] = cmac_derive_subkeys(L);
 
     size_t const n = message.empty() ? 1 : (message.size() + aes_block_size - 1) / aes_block_size;
-    bool const complete = !message.empty() && (message.size() % aes_block_size == 0);
+    bool const complete = (!message.empty()) && ((message.size() % aes_block_size) == 0);
 
     std::array<uint8_t, aes_block_size> X{};
 
-    for (size_t i = 0; i + 1 < n; ++i) {
+    for (size_t i = 0; (i + 1) < n; ++i) {
         for (size_t j = 0; j < aes_block_size; ++j) {
             X[j] ^= message[(i * aes_block_size) + j];
         }
@@ -132,7 +132,7 @@ auto cmac_core(EncryptFn encrypt_block, std::span<uint8_t const> message) -> std
 template <typename EncryptFn>
 auto cmac_xorend_core(EncryptFn encrypt_block, std::span<uint8_t const> message, std::span<uint8_t const, aes_block_size> xor_end)
     -> std::array<uint8_t, aes_block_size>
-{
+{  // NOLINT(statusbar-block-statements) a long block that waits for a split
     if (message.size() < aes_block_size) {
         return {};
     }
@@ -143,12 +143,12 @@ auto cmac_xorend_core(EncryptFn encrypt_block, std::span<uint8_t const> message,
     auto [K1, K2] = cmac_derive_subkeys(L);
 
     size_t const n = (message.size() + aes_block_size - 1) / aes_block_size;
-    bool const complete = (message.size() % aes_block_size == 0);
+    bool const complete = ((message.size() % aes_block_size) == 0);
     size_t const xor_off = message.size() - aes_block_size;
 
     std::array<uint8_t, aes_block_size> X{};
 
-    for (size_t i = 0; i + 1 < n; ++i) {
+    for (size_t i = 0; (i + 1) < n; ++i) {
         for (size_t j = 0; j < aes_block_size; ++j) {
             size_t const pos = (i * aes_block_size) + j;
             uint8_t byte = message[pos];

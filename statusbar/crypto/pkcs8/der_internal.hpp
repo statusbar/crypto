@@ -16,7 +16,7 @@ namespace internal {
 
 // Read DER length at pos, advance pos. Returns SIZE_MAX on error.
 inline auto der_read_length(std::span<uint8_t const> data, size_t& pos) -> size_t
-{
+{  // NOLINT(statusbar-block-statements) a long block that waits for a split
     if (pos >= data.size()) {
         return SIZE_MAX;
     }
@@ -26,7 +26,7 @@ inline auto der_read_length(std::span<uint8_t const> data, size_t& pos) -> size_
     }
     size_t const n = b & 0x7F;
     auto is_invalid_der_length_header = [](size_t byte_count, size_t pos, size_t data_size) -> bool {
-        return byte_count == 0 || byte_count > 2 || pos + byte_count > data_size;
+        return (byte_count == 0) || (byte_count > 2) || ((pos + byte_count) > data_size);
     };
     if (is_invalid_der_length_header(n, pos, data.size())) {
         return SIZE_MAX;
@@ -39,7 +39,7 @@ inline auto der_read_length(std::span<uint8_t const> data, size_t& pos) -> size_
     // DER requires the minimal length encoding (unlike BER): the long form is
     // only permitted for len >= 0x80, and must carry no leading zero byte.
     // Reject 0x81 0x05 (fits short form) and 0x82 0x00 0x05 (leading zero).
-    if (len < 0x80 || first_len_byte == 0x00) {
+    if ((len < 0x80) || (first_len_byte == 0x00)) {
         return SIZE_MAX;
     }
     return len;
