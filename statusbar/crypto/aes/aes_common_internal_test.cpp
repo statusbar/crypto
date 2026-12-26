@@ -13,6 +13,8 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <type_traits>
+#include <utility>
 
 using namespace statusbar::crypto;
 using namespace statusbar::crypto::internal;
@@ -141,6 +143,185 @@ TEST(aes_internal, cmac_derive_subkeys_msb_set)
     // K1 = 0x00..0087 << 1 = 0x00..010e
     EXPECT_EQ(sk.K2[14], 0x01);
     EXPECT_EQ(sk.K2[15], 0x0e);
+}
+
+//
+// Tests: the CMAC steps
+//
+
+// The values a CMAC computation derives from the key are held in types that
+// zero themselves: the subkey pair, the chaining value, the last block, and
+// the tag that cmac_verify_core() compares.
+static_assert(!std::is_trivially_destructible_v<CmacSubkeys>);
+static_assert(std::is_same_v<decltype(CmacSubkeys::K1), SecureArray<aes_block_size>>);
+static_assert(std::is_same_v<decltype(CmacSubkeys::K2), SecureArray<aes_block_size>>);
+static_assert(std::is_same_v<
+              decltype(cmac_last_block(std::span<uint8_t const>{}, size_t{1}, false, std::declval<CmacSubkeys const&>())),
+              SecureArray<aes_block_size>>);
+static_assert(std::is_same_v<
+              decltype(cmac_xorend_last_block(std::declval<XorendMessage const&>(), std::declval<CmacSubkeys const&>())),
+              SecureArray<aes_block_size>>);
+
+using IdentityCipher = void (*)(std::span<uint8_t, aes_block_size>);
+static_assert(std::is_same_v<
+              decltype(cmac_chain(std::declval<IdentityCipher&>(), std::span<uint8_t const>{}, size_t{1})),
+              SecureArray<aes_block_size>>);
+static_assert(std::is_same_v<
+              decltype(cmac_xorend_chain(std::declval<IdentityCipher&>(), std::declval<XorendMessage const&>())),
+              SecureArray<aes_block_size>>);
+static_assert(std::is_same_v<
+              decltype(cmac_secure_tag(std::declval<IdentityCipher&>(), std::span<uint8_t const>{})),
+              SecureArray<aes_block_size>>);
+
+TEST(aes_internal, cmac_mask_last_block_complete)
+{
+    // A complete last block is XORed with K1 and gets no padding.
+    CmacSubkeys subkeys{};
+    subkeys.K1.fill(0x0F);
+    subkeys.K2.fill(0xF0);
+    std::array<uint8_t, aes_block_size> last{};
+    last.fill(0x11);
+
+    cmac_mask_last_block(last, aes_block_size, true, subkeys);
+
+    for (size_t i = 0; i < aes_block_size; ++i) {
+        EXPECT_EQ(last[i], 0x1E);
+    }
+}
+
+TEST(aes_internal, cmac_mask_last_block_partial)
+{
+    // A partial last block gets 0x80 after its bytes, then K2.
+    CmacSubkeys subkeys{};
+    subkeys.K1.fill(0x0F);
+    subkeys.K2.fill(0xF0);
+    std::array<uint8_t, aes_block_size> last{};
+    last[0] = 0x11;
+    last[1] = 0x11;
+
+    cmac_mask_last_block(last, 2, false, subkeys);
+
+    EXPECT_EQ(last[0], 0xE1);
+    EXPECT_EQ(last[1], 0xE1);
+    EXPECT_EQ(last[2], 0x70);
+    for (size_t i = 3; i < aes_block_size; ++i) {
+        EXPECT_EQ(last[i], 0xF0);
+    }
+}
+
+TEST(aes_internal, cmac_last_block_copies_the_tail)
+{
+    // 18 bytes of message: two blocks, the last one holding two bytes.
+    std::array<uint8_t, 18> message{};
+    message[16] = 0xAA;
+    message[17] = 0xBB;
+    CmacSubkeys const subkeys{};
+
+    auto const last = cmac_last_block(message, 2, false, subkeys);
+
+    EXPECT_EQ(last[0], 0xAA);
+    EXPECT_EQ(last[1], 0xBB);
+    EXPECT_EQ(last[2], 0x80);
+    EXPECT_EQ(last[3], 0x00);
+}
+
+TEST(aes_internal, xorend_message_masks_only_the_last_block_of_bytes)
+{
+    // 20 bytes of 0x01; the mask covers bytes 4..19.
+    std::array<uint8_t, 20> message{};
+    message.fill(0x01);
+    std::array<uint8_t, aes_block_size> mask{};
+    mask.fill(0x10);
+    XorendMessage const masked{message, mask};
+
+    EXPECT_EQ(masked.byte(0), 0x01);
+    EXPECT_EQ(masked.byte(3), 0x01);
+    EXPECT_EQ(masked.byte(4), 0x11);
+    EXPECT_EQ(masked.byte(19), 0x11);
+    EXPECT_EQ(masked.block_count(), size_t{2});
+    EXPECT_TRUE(!masked.last_block_is_complete());
+}
+
+TEST(aes_internal, xorend_message_of_whole_blocks)
+{
+    std::array<uint8_t, 32> message{};
+    std::array<uint8_t, aes_block_size> mask{};
+    mask.fill(0x10);
+    XorendMessage const masked{message, mask};
+
+    EXPECT_EQ(masked.byte(15), 0x00);
+    EXPECT_EQ(masked.byte(16), 0x10);
+    EXPECT_EQ(masked.block_count(), size_t{2});
+    EXPECT_TRUE(masked.last_block_is_complete());
+}
+
+TEST(aes_internal, cmac_steps_with_an_identity_cipher)
+{
+    // With a cipher that leaves its block alone, L is zero and so are the
+    // subkeys, and the tag is the XOR of the blocks, the last one padded.
+    auto identity = [](std::span<uint8_t, aes_block_size>) {};
+    std::array<uint8_t, 20> message{};
+    message.fill(0x01);
+    message[16] = 0x05;
+
+    auto const tag = cmac_core(identity, message);
+
+    EXPECT_EQ(tag[0], 0x04);
+    EXPECT_EQ(tag[3], 0x00);
+    EXPECT_EQ(tag[4], 0x81);
+    EXPECT_EQ(tag[5], 0x01);
+
+    // The same message with its last 16 bytes masked by 0x10.
+    std::array<uint8_t, aes_block_size> mask{};
+    mask.fill(0x10);
+    auto const masked_tag = cmac_xorend_core(identity, message, mask);
+
+    EXPECT_EQ(masked_tag[0], 0x14);
+    EXPECT_EQ(masked_tag[3], 0x10);
+    EXPECT_EQ(masked_tag[4], 0x91);
+    EXPECT_EQ(masked_tag[5], 0x11);
+}
+
+TEST(aes_internal, xorend_mask_bytes_keep_their_places)
+{
+    // A mask whose bytes all differ: mask byte k covers message byte 4 + k.
+    std::array<uint8_t, 20> message{};
+    message.fill(0x01);
+    std::array<uint8_t, aes_block_size> const mask{
+        0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xAB, 0xAC, 0xAD, 0xAE, 0xAF};
+    XorendMessage const masked{message, mask};
+
+    EXPECT_EQ(masked.byte(3), 0x01);
+    EXPECT_EQ(masked.byte(4), 0xA1);
+    EXPECT_EQ(masked.byte(5), 0xA0);
+    EXPECT_EQ(masked.byte(18), 0xAF);
+    EXPECT_EQ(masked.byte(19), 0xAE);
+
+    // Over a cipher that leaves its block alone the tag is the first block
+    // XOR the padded last one: bytes 0..3 pair message bytes j and 16 + j,
+    // byte 4 meets the padding, and the rest are the first block's alone.
+    auto identity = [](std::span<uint8_t, aes_block_size>) {};
+    auto const tag = cmac_xorend_core(identity, message, mask);
+
+    EXPECT_EQ(tag[0], 0xAC);
+    EXPECT_EQ(tag[1], 0xAD);
+    EXPECT_EQ(tag[3], 0xAF);
+    EXPECT_EQ(tag[4], 0x21);
+    EXPECT_EQ(tag[5], 0xA0);
+    EXPECT_EQ(tag[15], 0xAA);
+}
+
+TEST(aes_internal, cmac_verify_core_with_an_identity_cipher)
+{
+    auto identity = [](std::span<uint8_t, aes_block_size>) {};
+    std::array<uint8_t, 20> message{};
+    message.fill(0x01);
+    message[16] = 0x05;
+
+    auto tag = cmac_core(identity, message);
+    EXPECT_TRUE(cmac_verify_core(identity, message, tag));
+    tag[15] ^= 0x01;
+    EXPECT_TRUE(!cmac_verify_core(identity, message, tag));
 }
 
 TEST_MAIN(statusbar_crypto_aes, aes_common_internal_test)
