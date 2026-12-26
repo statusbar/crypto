@@ -30,6 +30,57 @@ auto hkdf_sha256_extract(span<uint8_t const> salt, span<uint8_t const> ikm) -> S
     return sha256_hmac_hw(salt, ikm);
 }
 
+namespace {
+
+// T(i) = HMAC-SHA-256(PRK, T(i-1) || info || i) (RFC 5869 Section 2.3).
+// T(0) is the empty string, so @p t_prev is left out when i == 1.
+auto hkdf_sha256_block(
+    span<uint8_t const, hkdf_sha256_prk_size> prk,
+    SecureArray<hkdf_sha256_prk_size> const& t_prev,
+    span<uint8_t const> info,
+    size_t i) -> std::array<uint8_t, hkdf_sha256_prk_size>
+{
+    // Assemble the HMAC input buffer: T(i-1) || info || i
+    // - T(i-1) is 32 bytes for i > 1, or empty for i == 1 (T(0) = "")
+    // - info is the application context string
+    // - i is a single octet (1..255)
+    // Fixed-size buffer is used because info for AVTP is always small.
+    SecureArray<hkdf_sha256_prk_size + hkdf_sha256_max_info_size + 1> hmac_input{};
+    size_t const prev_len = (i > 1) ? hkdf_sha256_prk_size : 0;
+
+    // Append T(i-1) for iterations after the first.
+    if (i > 1) {
+        span_copy(span(hmac_input).first<hkdf_sha256_prk_size>(), make_const_span(t_prev));
+    }
+
+    // Append the info/context bytes, then the 1-byte iteration counter.
+    span_copy(span(hmac_input).subspan(prev_len, info.size()), info);
+    hmac_input[prev_len + info.size()] = static_cast<uint8_t>(i);
+
+    // hmac_input is SecureArray — zeroed by RAII on return.
+    return sha256_hmac_hw(prk, span<uint8_t const>(hmac_input.data(), prev_len + info.size() + 1));
+}
+
+// Write T(1) || T(2) || ... || T(N), cut to okm.size() bytes, into @p okm.
+void hkdf_sha256_fill(span<uint8_t const, hkdf_sha256_prk_size> prk, span<uint8_t const> info, span<uint8_t> okm, size_t N)
+{
+    SecureArray<hkdf_sha256_prk_size> T_prev{};
+    size_t offset = 0;
+
+    for (size_t i = 1; i <= N; ++i) {
+        T_prev = hkdf_sha256_block(prk, T_prev, info, i);
+
+        // Copy T(i) (or a prefix of it for the final iteration) into the output.
+        size_t const copy_len = std::min(hkdf_sha256_prk_size, okm.size() - offset);
+        span_copy(okm.subspan(offset, copy_len), span<uint8_t const>(T_prev.data(), copy_len));
+        offset += copy_len;
+    }
+
+    // T_prev is SecureArray — zeroed by RAII.
+}
+
+}  // namespace
+
 // HKDF-Expand: derive OKM from PRK using iterative HMAC.
 // RFC 5869 Section 2.3:
 //   N = ceil(L / HashLen), where L = okm.size() and HashLen = 32
@@ -38,7 +89,7 @@ auto hkdf_sha256_extract(span<uint8_t const> salt, span<uint8_t const> ikm) -> S
 //   OKM = first L bytes of T(1) || T(2) || ... || T(N)
 // The maximum output length is 255 * HashLen = 8160 bytes (since i is a single octet).
 auto hkdf_sha256_expand(span<uint8_t const, hkdf_sha256_prk_size> prk, span<uint8_t const> info, span<uint8_t> okm) -> bool
-{  // NOLINT(statusbar-block-statements) a long block that waits for a split
+{
     size_t const N = (okm.size() + hkdf_sha256_prk_size - 1) / hkdf_sha256_prk_size;
     if ((N > 255) || okm.empty()) {
         return false;
@@ -52,43 +103,7 @@ auto hkdf_sha256_expand(span<uint8_t const, hkdf_sha256_prk_size> prk, span<uint
         return false;
     }
 
-    SecureArray<hkdf_sha256_prk_size> T_prev{};
-    size_t offset = 0;
-
-    for (size_t i = 1; i <= N; ++i) {
-        // Assemble the HMAC input buffer: T(i-1) || info || i
-        // - T(i-1) is 32 bytes for i > 1, or empty for i == 1 (T(0) = "")
-        // - info is the application context string
-        // - i is a single octet (1..255)
-        // Fixed-size buffer is used because info for AVTP is always small.
-        SecureArray<hkdf_sha256_prk_size + hkdf_sha256_max_info_size + 1> hmac_input{};
-        size_t hmac_len = 0;
-
-        // Append T(i-1) for iterations after the first.
-        if (i > 1) {
-            span_copy(span(hmac_input).first<hkdf_sha256_prk_size>(), make_const_span(T_prev));
-            hmac_len += hkdf_sha256_prk_size;
-        }
-
-        // Append the info/context bytes.
-        span_copy(span(hmac_input).subspan(hmac_len, info.size()), info);
-        hmac_len += info.size();
-
-        // Append the 1-byte iteration counter.
-        hmac_input[hmac_len++] = static_cast<uint8_t>(i);
-
-        // Compute T(i) = HMAC-SHA-256(PRK, T(i-1) || info || i).
-        // hmac_input is SecureArray — zeroed by RAII at end of each iteration.
-        T_prev = sha256_hmac_hw(prk, span<uint8_t const>(hmac_input.data(), hmac_len));
-
-        // Copy T(i) (or a prefix of it for the final iteration) into the output.
-        size_t const copy_len = std::min(hkdf_sha256_prk_size, okm.size() - offset);
-        span_copy(okm.subspan(offset, copy_len), span<uint8_t const>(T_prev.data(), copy_len));
-        offset += copy_len;
-    }
-
-    // T_prev is SecureArray — zeroed by RAII.
-
+    hkdf_sha256_fill(prk, info, okm, N);
     return true;
 }
 
