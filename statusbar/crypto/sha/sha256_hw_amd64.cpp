@@ -48,7 +48,7 @@ constexpr auto& K = constants::SHA256_K;
 // __m128i pointer casts for _mm_loadu_si128 / _mm_storeu_si128.
 // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)
 void sha256_compress_hw(std::array<uint32_t, 8>& state, span<uint8_t const, sha256_block_size> block)
-{
+{  // NOLINT(statusbar-block-statements) one compression, its rounds in the order of the SHA-NI reference
     // SHA-NI uses a different state ordering than FIPS 180-4:
     // STATE0 = ABEF = (A, B, E, F), STATE1 = CDGH = (C, D, G, H) after shuffle.
     // rnds2(a=STATE1, b=STATE0) takes a=CDGH, b=ABEF per Intel docs.
@@ -115,31 +115,33 @@ void sha256_compress_hw(std::array<uint32_t, 8>& state, span<uint8_t const, sha2
 // only while future words remain (r < 52). msg1 on m3 runs *after* the alignr
 // that reads m3, so the schedule words are still the originals when consumed.
 #    define SHA256_4ROUNDS(r, m0, m1, m2, m3)                                                                                      \
-        MSG = _mm_add_epi32(m0, _mm_loadu_si128(reinterpret_cast<__m128i const*>(&K[r])));                                         \
-        STATE1 = _mm_sha256rnds2_epu32(STATE1, STATE0, MSG);                                                                       \
-        if ((r) < 60) {                                                                                                            \
-            TMP = _mm_alignr_epi8(m0, m3, 4);                                                                                      \
-            m1 = _mm_add_epi32(m1, TMP);                                                                                           \
-            m1 = _mm_sha256msg2_epu32(m1, m0);                                                                                     \
-        }                                                                                                                          \
-        MSG = _mm_shuffle_epi32(MSG, 0x0E);                                                                                        \
-        STATE0 = _mm_sha256rnds2_epu32(STATE0, STATE1, MSG);                                                                       \
-        if ((r) < 52) {                                                                                                            \
-            m3 = _mm_sha256msg1_epu32(m3, m0);                                                                                     \
-        }
+        do {                                                                                                                       \
+            MSG = _mm_add_epi32(m0, _mm_loadu_si128(reinterpret_cast<__m128i const*>(&K[r])));                                     \
+            STATE1 = _mm_sha256rnds2_epu32(STATE1, STATE0, MSG);                                                                   \
+            if ((r) < 60) {                                                                                                        \
+                TMP = _mm_alignr_epi8(m0, m3, 4);                                                                                  \
+                m1 = _mm_add_epi32(m1, TMP);                                                                                       \
+                m1 = _mm_sha256msg2_epu32(m1, m0);                                                                                 \
+            }                                                                                                                      \
+            MSG = _mm_shuffle_epi32(MSG, 0x0E);                                                                                    \
+            STATE0 = _mm_sha256rnds2_epu32(STATE0, STATE1, MSG);                                                                   \
+            if ((r) < 52) {                                                                                                        \
+                m3 = _mm_sha256msg1_epu32(m3, m0);                                                                                 \
+            }                                                                                                                      \
+        } while (false)
 
-    SHA256_4ROUNDS(16, MSG0, MSG1, MSG2, MSG3)
-    SHA256_4ROUNDS(20, MSG1, MSG2, MSG3, MSG0)
-    SHA256_4ROUNDS(24, MSG2, MSG3, MSG0, MSG1)
-    SHA256_4ROUNDS(28, MSG3, MSG0, MSG1, MSG2)
-    SHA256_4ROUNDS(32, MSG0, MSG1, MSG2, MSG3)
-    SHA256_4ROUNDS(36, MSG1, MSG2, MSG3, MSG0)
-    SHA256_4ROUNDS(40, MSG2, MSG3, MSG0, MSG1)
-    SHA256_4ROUNDS(44, MSG3, MSG0, MSG1, MSG2)
-    SHA256_4ROUNDS(48, MSG0, MSG1, MSG2, MSG3)
-    SHA256_4ROUNDS(52, MSG1, MSG2, MSG3, MSG0)
-    SHA256_4ROUNDS(56, MSG2, MSG3, MSG0, MSG1)
-    SHA256_4ROUNDS(60, MSG3, MSG0, MSG1, MSG2)
+    SHA256_4ROUNDS(16, MSG0, MSG1, MSG2, MSG3);
+    SHA256_4ROUNDS(20, MSG1, MSG2, MSG3, MSG0);
+    SHA256_4ROUNDS(24, MSG2, MSG3, MSG0, MSG1);
+    SHA256_4ROUNDS(28, MSG3, MSG0, MSG1, MSG2);
+    SHA256_4ROUNDS(32, MSG0, MSG1, MSG2, MSG3);
+    SHA256_4ROUNDS(36, MSG1, MSG2, MSG3, MSG0);
+    SHA256_4ROUNDS(40, MSG2, MSG3, MSG0, MSG1);
+    SHA256_4ROUNDS(44, MSG3, MSG0, MSG1, MSG2);
+    SHA256_4ROUNDS(48, MSG0, MSG1, MSG2, MSG3);
+    SHA256_4ROUNDS(52, MSG1, MSG2, MSG3, MSG0);
+    SHA256_4ROUNDS(56, MSG2, MSG3, MSG0, MSG1);
+    SHA256_4ROUNDS(60, MSG3, MSG0, MSG1, MSG2);
 
 #    undef SHA256_4ROUNDS
 
