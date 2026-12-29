@@ -104,7 +104,7 @@ auto setup_s(Vector const& v) -> std::optional<HpkeSenderSetup<K::npk>>
     auto const psk = from_hex(v.psk);
     auto const psk_id = from_hex(v.psk_id);
     auto const ikm_e = from_hex(v.ikmE);
-    switch (v.mode) {  // NOLINT(statusbar-block-statements) one case per RFC 9180 mode
+    switch (v.mode) {
         case 0:
             return hpke_setup_base_s(aead_of(v), pk_r, info, ikm_e);
         case 1:
@@ -125,7 +125,7 @@ auto setup_r(Vector const& v) -> std::optional<HpkeContext>
     auto const info = from_hex(v.info);
     auto const psk = from_hex(v.psk);
     auto const psk_id = from_hex(v.psk_id);
-    switch (v.mode) {  // NOLINT(statusbar-block-statements) one case per RFC 9180 mode
+    switch (v.mode) {
         case 0:
             return hpke_setup_base_r(aead_of(v), enc, sk_r, info);
         case 1:

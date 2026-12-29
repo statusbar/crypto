@@ -50,7 +50,7 @@ constexpr std::array<uint8_t, aes_gcm_nonce_size> nonce{0x10, 0x11, 0x12, 0x13, 
 template <typename Key, typename Encrypt, typename Decrypt>
 auto round_trips(Key const& key, Encrypt encrypt, Decrypt decrypt) -> bool
 {
-    for (size_t n = 0; n <= 67; ++n) {  // NOLINT(statusbar-block-statements) one round trip per length
+    for (size_t n = 0; n <= 67; ++n) {
         auto const aad = pattern(n % 23, 0x80);
         auto const plaintext = pattern(n, 0x01);
         auto buffer = plaintext;
