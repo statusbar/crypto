@@ -137,6 +137,15 @@ for d in $DEPS; do
   fi
 done
 
+# A package runs on other machines than the one that builds it. The default of
+# an arm64 build is -mcpu=native, and the compiler then uses what the builder's
+# processor has: a Cortex-A76 (Raspberry Pi 5) stopped at an EOR3, a SHA-3
+# instruction, in AES code. The baseline here is what a cross build takes.
+ARCH_ARGS=""
+if [ "$TARGET_ARCH" = arm64 ]; then
+  ARCH_ARGS="-DSTATUSBAR_CRYPTO_ARCH_FLAGS=-march=armv8-a+crypto"
+fi
+
 echo "=== building statusbar-$PKG .deb packages (Debian $DEBIAN_VERSION) ==="
 "$ENGINE" run --rm \
   --platform "$TARGET_PLATFORM" \
@@ -148,6 +157,7 @@ echo "=== building statusbar-$PKG .deb packages (Debian $DEBIAN_VERSION) ==="
   -e "STATUSBAR_TOOLCHAIN=$STATUSBAR_TOOLCHAIN" \
   -e "STATUSBAR_STATIC_CXX=$STATUSBAR_STATIC_CXX" \
   -e "DEB_REVISION=$DEB_REVISION" \
+  -e "ARCH_ARGS=$ARCH_ARGS" \
   "$IMAGE" bash -euo pipefail -c '
     debs=()
     for d in $DEPS; do
@@ -163,7 +173,8 @@ echo "=== building statusbar-$PKG .deb packages (Debian $DEBIAN_VERSION) ==="
       -DENABLE_FUZZING=OFF \
       -DENABLE_STATIC_CXX_RUNTIME="$STATUSBAR_STATIC_CXX" \
       -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-      -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+      -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+      $ARCH_ARGS
     cmake --build /build
     ( cd /build && cpack -G DEB -D CPACK_DEBIAN_PACKAGE_RELEASE="$DEB_REVISION" )
     rm -f /debs/statusbar-"$PKG"_*.deb /debs/statusbar-"$PKG"-dev_*.deb

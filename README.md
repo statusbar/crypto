@@ -112,7 +112,7 @@ Use absolute paths if the packages are not siblings. In an IDE, add a
 
 | Option | Default | Effect |
 |---|---|---|
-| `STATUSBAR_CRYPTO_ARCH_FLAGS` | `-mcpu=native+aes+sha2+sha3` (arm64 native), `-march=armv8-a+crypto` (arm64 cross), `-maes;-mpclmul;-msha;-msse4.1` (x86-64) | Compiler flags that compile in the hardware paths. Set it to an empty string to build software only. |
+| `STATUSBAR_CRYPTO_ARCH_FLAGS` | `-mcpu=native+aes+sha2+sha3` (arm64 native), `-march=armv8-a+crypto` (arm64 cross, and the arm64 packages of `scripts/container-build.sh`), `-maes;-mpclmul;-msha;-msse4.1` (x86-64) | Compiler flags that compile in the hardware paths. Set it to an empty string to build software only. |
 | `STATUSBAR_CRYPTO_REQUIRE_HW` | `OFF` | Abort instead of falling back to software when the CPU lacks the crypto instructions. |
 
 Both are described in [docs/HARDWARE_ACCELERATION.md](docs/HARDWARE_ACCELERATION.md).
